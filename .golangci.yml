@@ -1,0 +1,28 @@
+run:
+  go: "1.22"
+  timeout: 5m
+
+linters:
+  enable:
+    - errcheck
+    - staticcheck
+    - govet
+    - ineffassign
+    - unused
+    - gosec
+    - bodyclose
+    - gocritic
+
+linters-settings:
+  gosec:
+    excludes:
+      - G104 # unhandled errors on deferred Close
+  gocritic:
+    enabled-checks:
+      - dupImport
+      - ifElseChain
+
+issues:
+  exclude-use-default: false
+  max-issues-per-linter: 50
+  max-same-issues: 5

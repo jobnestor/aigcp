@@ -1,0 +1,48 @@
+# Default aigcp policies — loaded from POLICIES_DIR on startup.
+# Lower priority = evaluated first. First matching rule wins per policy;
+# across policies, deny > require_approval > redact > allow.
+
+- id: block-secrets
+  name: Block requests containing API keys or secrets
+  description: Deny any request whose content matches a known secret pattern.
+  priority: 10
+  rules:
+    - id: no-secrets-in-prompt
+      conditions:
+        - field: detection.type
+          operator: eq
+          value: secret
+      action: deny
+
+- id: redact-pii
+  name: Redact PII from requests
+  description: Replace detected PII (emails, phones, SSNs, addresses) with placeholders.
+  priority: 20
+  rules:
+    - id: redact-pii-in-prompt
+      conditions:
+        - field: detection.type
+          operator: eq
+          value: pii
+      action: redact
+
+- id: require-approval-for-tools
+  name: Human approval for tool execution
+  description: Any tool_execute request requires admin approval.
+  priority: 30
+  rules:
+    - id: approve-tools
+      conditions:
+        - field: endpoint
+          operator: eq
+          value: /v1/tools/execute
+      action: require_approval
+
+- id: default-allow
+  name: Default allow
+  description: Allow everything that didn't match a stricter policy.
+  priority: 100
+  rules:
+    - id: allow-all
+      conditions: []
+      action: allow
