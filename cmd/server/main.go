@@ -194,14 +194,12 @@ func startAutocert(cfg *config.Config, mux *http.ServeMux) *http.Server {
 		m.Email = cfg.TLSEmail
 	}
 
-	// Plain HTTP: ACME challenge + redirect everything else to HTTPS.
+	// Plain HTTP: ACME HTTP-01 challenges via autocert; everything else redirects to HTTPS.
+	redirect := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://"+cfg.TLSDomain+r.URL.RequestURI(), http.StatusMovedPermanently)
+	})
 	httpMux := http.NewServeMux()
-	httpMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://"+cfg.TLSDomain+r.URL.RequestURI(), http.StatusMovedPermanently)
-	}))
-	httpMux.Handle("/", m.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://"+cfg.TLSDomain+r.URL.RequestURI(), http.StatusMovedPermanently)
-	})))
+	httpMux.Handle("/", m.HTTPHandler(redirect))
 
 	go func() {
 		slog.Info("HTTP (ACME + redirect) listening", "addr", cfg.HTTPAddr)

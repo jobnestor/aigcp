@@ -87,3 +87,24 @@ A request with `"model": "claude-3-5-sonnet"` goes to Anthropic with the
 `claude` key; `"gpt-4o"` goes to OpenAI with the `gpt` key. Anything
 unmatched falls back to `UPSTREAM_BASE_URL` + `UPSTREAM_API_KEY`.
 Longest prefix wins, so `gpt-4o` can have its own route distinct from `gpt`.
+
+## Docker with built-in TLS
+
+```bash
+docker run -d --name aigcp \
+  -p 80:80 -p 443:443 \
+  -v aigcp-data:/data \
+  -e DATABASE_URL=/data/aigcp.db \
+  -e TLS_MODE=autocert \
+  -e TLS_DOMAIN=ai-gateway.example.com \
+  -e TLS_EMAIL=admin@example.com \
+  -e TLS_CACHE_DIR=/data/certs \
+  -e LISTEN_ADDR=:443 -e HTTP_ADDR=:80 \
+  -e ADMIN_PASSWORD=<strong> \
+  -e UPSTREAM_API_KEY=<key> \
+  -e POLICY_PACK=balanced \
+  aigcp:latest
+```
+
+`/data` holds both the SQLite DB and the ACME cert cache. Ports 80 and 443
+must be public for Let's Encrypt HTTP-01 validation.

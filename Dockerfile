@@ -19,5 +19,5 @@ ENV DATABASE_URL=/data/aigcp.db
 ENV POLICIES_DIR=/etc/aigcp/policies
 VOLUME /data
 
-EXPOSE 8080
+EXPOSE 8080 80 443
 ENTRYPOINT ["server"]
