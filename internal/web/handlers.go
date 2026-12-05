@@ -73,6 +73,8 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux, authMW *auth.Middleware) {
 	}
 	protect("GET /admin", s.handleDashboard)
 	protect("GET /admin/", s.handleDashboard)
+	protect("GET /admin/password", s.handlePasswordPage)
+	protect("POST /admin/password", s.handlePasswordChange)
 	protect("GET /admin/agents", s.handleAgents)
 	protect("POST /admin/agents/create", s.handleAgentCreate)
 	protect("POST /admin/agents/rotate", s.handleAgentRotate)
@@ -113,6 +115,60 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sessionMgr.SetSessionCookie(w, user.ID, user.Username)
+	// Force password change if still using the default.
+	if password == "changeme" {
+		http.Redirect(w, r, "/admin/password?forced=1", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
+// handlePasswordPage shows the change-password form.
+func (s *Server) handlePasswordPage(w http.ResponseWriter, r *http.Request) {
+	token := auth.EnsureCSRFToken(w, r)
+	s.render(w, "password.html", map[string]interface{}{
+		"CSRF": token, "Forced": r.URL.Query().Get("forced") == "1", "Error": "",
+	})
+}
+
+// handlePasswordChange updates the admin password.
+func (s *Server) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
+	if !auth.ValidateCSRF(r) {
+		http.Error(w, "CSRF failed", http.StatusForbidden)
+		return
+	}
+	principal := auth.PrincipalFromContext(r.Context())
+	newPw := r.FormValue("new_password")
+	confirm := r.FormValue("confirm_password")
+	if newPw == "" || newPw != confirm {
+		token := auth.EnsureCSRFToken(w, r)
+		s.render(w, "password.html", map[string]interface{}{
+			"CSRF": token, "Forced": true, "Error": "Passwords do not match or are empty",
+		})
+		return
+	}
+	if len(newPw) < 8 {
+		token := auth.EnsureCSRFToken(w, r)
+		s.render(w, "password.html", map[string]interface{}{
+			"CSRF": token, "Forced": true, "Error": "Password must be at least 8 characters",
+		})
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPw), bcrypt.DefaultCost)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	user, err := s.store.GetAdminUserByUsername(r.Context(), principal.Name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	user.PasswordHash = string(hash)
+	if err := s.store.UpdateAdminUser(r.Context(), user); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 

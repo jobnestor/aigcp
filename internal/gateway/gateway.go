@@ -17,12 +17,14 @@ import (
 	"github.com/yourorg/aigcp/internal/auth"
 	"github.com/yourorg/aigcp/internal/database"
 	"github.com/yourorg/aigcp/internal/detect"
+	"github.com/yourorg/aigcp/internal/metrics"
 	"github.com/yourorg/aigcp/internal/policy"
 )
 
 // Gateway is the reverse-proxy handler for AI API traffic.
 type Gateway struct {
-	upstreamBaseURL string
+	defaultUpstream string
+	routeFunc       func(model string) string // returns upstream base URL for a model
 	upstreamAPIKey  string
 	httpClient      *http.Client
 	detector        *detect.Registry
@@ -32,10 +34,15 @@ type Gateway struct {
 	logFull         bool
 }
 
-// New creates a new Gateway.
-func New(upstreamBaseURL, upstreamAPIKey string, det *detect.Registry, pl *policy.Loader, ap *approval.Service, au *audit.Recorder, logFull bool) *Gateway {
+// New creates a new Gateway. routeFunc maps a model name to an upstream base
+// URL (nil = always use defaultUpstream).
+func New(defaultUpstream, upstreamAPIKey string, routeFunc func(string) string, det *detect.Registry, pl *policy.Loader, ap *approval.Service, au *audit.Recorder, logFull bool) *Gateway {
+	if routeFunc == nil {
+		routeFunc = func(string) string { return defaultUpstream }
+	}
 	return &Gateway{
-		upstreamBaseURL: strings.TrimRight(upstreamBaseURL, "/"),
+		defaultUpstream: strings.TrimRight(defaultUpstream, "/"),
+		routeFunc:       routeFunc,
 		upstreamAPIKey:  upstreamAPIKey,
 		httpClient:      &http.Client{Timeout: 120 * time.Second},
 		detector:        det,
@@ -76,6 +83,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Run detection on the request content.
 	detections := g.detector.DetectAll(content)
 	detectionsSummary := detect.SummarizeDetections(detections)
+	for _, d := range detections {
+		metrics.RecordDetection(string(d.Type), d.Name)
+	}
 
 	// Build evaluation context and run policies.
 	evalCtx := policy.EvalContext{
@@ -83,7 +93,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		PrincipalID:   principal.ID,
 		PrincipalName: principal.Name,
 		Model:         model,
-		Provider:      g.upstreamBaseURL,
+		Provider:      g.routeFunc(model),
 		Endpoint:      r.URL.Path,
 		Detections:    detections,
 		Content:       content,
@@ -107,6 +117,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if event != nil {
 		traceID = event.TraceID
 	}
+
+	metrics.RecordRequest(string(result.Decision), r.URL.Path)
 
 	switch result.Decision {
 	case policy.ActionDeny:
@@ -132,6 +144,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		approvalID := ""
 		if err == nil {
 			approvalID = apReq.ID
+			metrics.RecordApproval("pending")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Aigcp-Decision", "require_approval")
@@ -228,7 +241,7 @@ func (g *Gateway) replayApproved(w http.ResponseWriter, r *http.Request, apReq *
 // proxyRequest forwards the (possibly redacted) request to the upstream LLM
 // provider and streams the response back.
 func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []byte, principal *auth.Principal, model, traceID, detectionsSummary string, appliedRules []policy.AppliedRule) {
-	upstreamURL := g.upstreamBaseURL + r.URL.Path
+	upstreamURL := g.routeFunc(model) + r.URL.Path
 	if r.URL.RawQuery != "" {
 		upstreamURL += "?" + r.URL.RawQuery
 	}
@@ -250,6 +263,7 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
 		slog.Error("upstream request failed", "error", err)
+		metrics.RecordUpstreamError()
 		http.Error(w, `{"error":"upstream request failed"}`, http.StatusBadGateway)
 		return
 	}

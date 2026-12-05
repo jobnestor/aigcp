@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/yourorg/aigcp/internal/approval"
@@ -24,6 +25,9 @@ import (
 	"github.com/yourorg/aigcp/internal/policy"
 	"github.com/yourorg/aigcp/internal/web"
 )
+
+// defaultAdminPassword is the bootstrap password that triggers a forced change.
+const defaultAdminPassword = "changeme"
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
@@ -49,6 +53,11 @@ func main() {
 	// Bootstrap admin user if none exists.
 	bootstrapAdmin(context.Background(), store, cfg)
 
+	// Warn loudly if still on the default password.
+	if cfg.AdminPassword == defaultAdminPassword {
+		slog.Warn("admin password is the default 'changeme' — change it immediately via the admin UI")
+	}
+
 	// Build services.
 	detector := detect.NewRegistry()
 	policyLoader := policy.NewLoader(cfg.PoliciesDir, store)
@@ -57,11 +66,11 @@ func main() {
 		os.Exit(1)
 	}
 	agentService := auth.NewAgentService(store)
-	sessionMgr := auth.NewSessionManager(cfg.SessionSecret)
+	sessionMgr := auth.NewSessionManager(cfg.SessionSecret, cfg.CookieSecure)
 	authMW := auth.NewMiddleware(agentService, sessionMgr)
 	approvalSvc := approval.NewService(store)
 	auditRec := audit.NewRecorder(store)
-	gw := gateway.New(cfg.UpstreamBaseURL, cfg.UpstreamAPIKey, detector, policyLoader, approvalSvc, auditRec, cfg.LogMode == "full")
+	gw := gateway.New(cfg.UpstreamBaseURL, cfg.UpstreamAPIKey, cfg.RouteForModel, detector, policyLoader, approvalSvc, auditRec, cfg.LogMode == "full")
 	webSrv, err := web.NewServer(store, agentService, sessionMgr, policyLoader, approvalSvc)
 	if err != nil {
 		slog.Error("web server error", "error", err)
@@ -79,6 +88,9 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})
+
+	// Prometheus metrics (no auth — scrape internally).
+	mux.Handle("/metrics", promhttp.Handler())
 
 	// Admin web UI.
 	webSrv.RegisterRoutes(mux, authMW)

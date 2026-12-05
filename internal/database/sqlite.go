@@ -146,6 +146,13 @@ func (s *SQLiteStore) GetAdminUserByUsername(ctx context.Context, username strin
 	return &u, nil
 }
 
+func (s *SQLiteStore) UpdateAdminUser(ctx context.Context, u *AdminUser) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE admin_users SET password_hash = ? WHERE id = ?`,
+		u.PasswordHash, u.ID)
+	return err
+}
+
 // --- Policies ---
 
 func (s *SQLiteStore) CreatePolicy(ctx context.Context, p *PolicyRecord) error {

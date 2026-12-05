@@ -17,11 +17,15 @@ type Config struct {
 	// DatabaseURL is the path to the SQLite database file.
 	DatabaseURL string
 
-	// UpstreamBaseURL is the base URL for the upstream LLM provider.
+	// UpstreamBaseURL is the default base URL for the upstream LLM provider.
 	UpstreamBaseURL string
 
 	// UpstreamAPIKey is the API key for the upstream LLM provider.
 	UpstreamAPIKey string
+
+	// UpstreamRoutes maps model-name prefixes to upstream base URLs.
+	// Format: "prefix1=url1,prefix2=url2". Falls back to UpstreamBaseURL.
+	UpstreamRoutes map[string]string
 
 	// LogMode controls prompt/response logging: "metadata" or "full".
 	LogMode string
@@ -40,6 +44,9 @@ type Config struct {
 
 	// RateLimitPerMinute is the max requests per minute per principal.
 	RateLimitPerMinute int
+
+	// CookieSecure marks session cookies Secure (set when behind HTTPS proxy).
+	CookieSecure bool
 }
 
 // Load reads configuration from environment variables with sane defaults.
@@ -49,12 +56,14 @@ func Load() (*Config, error) {
 		DatabaseURL:        envOrDefault("DATABASE_URL", "aigcp.db"),
 		UpstreamBaseURL:    envOrDefault("UPSTREAM_BASE_URL", "https://api.openai.com"),
 		UpstreamAPIKey:     os.Getenv("UPSTREAM_API_KEY"),
+		UpstreamRoutes:     parseUpstreamRoutes(os.Getenv("UPSTREAM_ROUTES")),
 		LogMode:            envOrDefault("LOG_MODE", "metadata"),
 		AdminUsername:      envOrDefault("ADMIN_USERNAME", "admin"),
 		AdminPassword:      os.Getenv("ADMIN_PASSWORD"),
 		SessionSecret:      os.Getenv("SESSION_SECRET"),
 		PoliciesDir:        envOrDefault("POLICIES_DIR", "policies"),
 		RateLimitPerMinute: 60,
+		CookieSecure:       os.Getenv("COOKIE_SECURE") == "true",
 	}
 
 	// Validate log mode.
@@ -85,4 +94,38 @@ func envOrDefault(key, defaultVal string) string {
 		return v
 	}
 	return defaultVal
+}
+
+// parseUpstreamRoutes parses "prefix1=url1,prefix2=url2" into a map.
+// Longer prefixes should win at lookup time (sorted by length desc).
+func parseUpstreamRoutes(s string) map[string]string {
+	routes := make(map[string]string)
+	if s == "" {
+		return routes
+	}
+	for _, pair := range strings.Split(s, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		kv := strings.SplitN(pair, "=", 2)
+		if len(kv) == 2 {
+			routes[strings.TrimSpace(kv[0])] = strings.TrimRight(strings.TrimSpace(kv[1]), "/")
+		}
+	}
+	return routes
+}
+
+// RouteForModel returns the upstream base URL for a given model name,
+// matching the longest registered prefix. Falls back to the default.
+func (c *Config) RouteForModel(model string) string {
+	bestLen := -1
+	bestURL := c.UpstreamBaseURL
+	for prefix, url := range c.UpstreamRoutes {
+		if len(prefix) > bestLen && strings.HasPrefix(model, prefix) {
+			bestLen = len(prefix)
+			bestURL = url
+		}
+	}
+	return bestURL
 }

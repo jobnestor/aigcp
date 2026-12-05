@@ -19,6 +19,7 @@ type Store interface {
 	// Admin users
 	CreateAdminUser(ctx context.Context, user *AdminUser) error
 	GetAdminUserByUsername(ctx context.Context, username string) (*AdminUser, error)
+	UpdateAdminUser(ctx context.Context, user *AdminUser) error
 
 	// Policies
 	CreatePolicy(ctx context.Context, policy *PolicyRecord) error

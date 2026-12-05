@@ -17,12 +17,14 @@ const (
 
 // SessionManager handles admin session creation and validation.
 type SessionManager struct {
-	secret []byte
+	secret       []byte
+	secureCookie bool
 }
 
 // NewSessionManager creates a session manager with the given HMAC secret.
-func NewSessionManager(secret string) *SessionManager {
-	return &SessionManager{secret: []byte(secret)}
+// If secureCookie is true, cookies are marked Secure (use behind HTTPS).
+func NewSessionManager(secret string, secureCookie bool) *SessionManager {
+	return &SessionManager{secret: []byte(secret), secureCookie: secureCookie}
 }
 
 // CreateSession generates a signed session cookie value for the given user ID.
@@ -83,7 +85,7 @@ func (sm *SessionManager) SetSessionCookie(w http.ResponseWriter, userID, userna
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int(sessionDuration.Seconds()),
-		Secure:   false, // set true in production with HTTPS
+		Secure:   sm.secureCookie,
 	})
 }
 
