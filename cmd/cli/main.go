@@ -10,9 +10,9 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/yourorg/aigcp/internal/auth"
-	"github.com/yourorg/aigcp/internal/database"
-	"github.com/yourorg/aigcp/internal/policy"
+	"github.com/jobnestor/aigcp/internal/auth"
+	"github.com/jobnestor/aigcp/internal/database"
+	"github.com/jobnestor/aigcp/internal/policy"
 )
 
 func main() {

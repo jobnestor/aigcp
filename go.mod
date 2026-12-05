@@ -1,4 +1,4 @@
-module github.com/yourorg/aigcp
+module github.com/jobnestor/aigcp
 
 go 1.26.0
 

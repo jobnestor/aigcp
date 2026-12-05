@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yourorg/aigcp/internal/approval"
-	"github.com/yourorg/aigcp/internal/audit"
-	"github.com/yourorg/aigcp/internal/auth"
-	"github.com/yourorg/aigcp/internal/database"
-	"github.com/yourorg/aigcp/internal/detect"
-	"github.com/yourorg/aigcp/internal/metrics"
-	"github.com/yourorg/aigcp/internal/policy"
+	"github.com/jobnestor/aigcp/internal/approval"
+	"github.com/jobnestor/aigcp/internal/audit"
+	"github.com/jobnestor/aigcp/internal/auth"
+	"github.com/jobnestor/aigcp/internal/database"
+	"github.com/jobnestor/aigcp/internal/detect"
+	"github.com/jobnestor/aigcp/internal/metrics"
+	"github.com/jobnestor/aigcp/internal/policy"
 )
 
 // Gateway is the reverse-proxy handler for AI API traffic.
@@ -212,6 +212,7 @@ func (g *Gateway) handleCheck(w http.ResponseWriter, r *http.Request) {
 		Detections:    detections,
 		Content:       content,
 	})
+	metrics.RecordRequest(string(result.Decision)+"_check", "/v1/check")
 
 	// Audit the check too.
 	event, _ := g.audit.Record(r.Context(), audit.RecordInput{

@@ -2,7 +2,7 @@
 package policy
 
 import (
-	"github.com/yourorg/aigcp/internal/detect"
+	"github.com/jobnestor/aigcp/internal/detect"
 )
 
 // Action is the result a policy rule can produce.

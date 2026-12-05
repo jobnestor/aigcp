@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yourorg/aigcp/internal/database"
+	"github.com/jobnestor/aigcp/internal/database"
 	"golang.org/x/crypto/bcrypt"
 )
 

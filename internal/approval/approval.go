@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yourorg/aigcp/internal/database"
+	"github.com/jobnestor/aigcp/internal/database"
 )
 
 // Service manages approval requests.

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yourorg/aigcp/internal/database"
-	"github.com/yourorg/aigcp/internal/policy"
+	"github.com/jobnestor/aigcp/internal/database"
+	"github.com/jobnestor/aigcp/internal/policy"
 )
 
 // Recorder wraps a Store and provides convenience methods for audit logging.

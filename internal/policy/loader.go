@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yourorg/aigcp/internal/database"
+	"github.com/jobnestor/aigcp/internal/database"
 	"gopkg.in/yaml.v3"
 )
 

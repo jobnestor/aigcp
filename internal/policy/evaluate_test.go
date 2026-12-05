@@ -3,7 +3,7 @@ package policy
 import (
 	"testing"
 
-	"github.com/yourorg/aigcp/internal/detect"
+	"github.com/jobnestor/aigcp/internal/detect"
 )
 
 func testLoader(policies ...Policy) *Loader {
