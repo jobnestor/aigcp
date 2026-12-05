@@ -37,3 +37,14 @@
   rules:
     - id: allow
       action: allow
+
+- id: clean-ai-voice
+  name: Redact AI-voice cliches from responses
+  priority: 40
+  rules:
+    - id: no-ai-voice
+      conditions:
+        - field: detection.type
+          operator: eq
+          value: voice
+      action: redact

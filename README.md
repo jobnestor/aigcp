@@ -62,6 +62,20 @@ text and matches against the hash set. Packs include a `no-custom-secrets` rule
 (`detection.name == custom_secret` -> deny). The plaintext never appears in any
 policy, config, or log.
 
+## AI-voice enforcement on model output
+
+Point the gateway at a banned-phrases list (e.g. deploy_jobster's
+`voice/banned-phrases.txt`) and every LLM response passing through is scanned:
+
+```bash
+./bin/cli.exe voice sync            # copies deploy_jobster's list into policies/banned-phrases.txt
+VOICE_BANNED_FILE=policies/banned-phrases.txt ./bin/server
+```
+
+Detected phrases are redacted in the response (`[REDACTED:ai_voice:delve]`)
+or denied, depending on the pack's `clean-ai-voice` rule. Requests are scanned
+too, so a prompt full of slop gets flagged on the way in as well.
+
 ## Policy packs: set it and forget it
 
 Pre-built packs in `policies/packs/`: `balanced` (default), `strict`,

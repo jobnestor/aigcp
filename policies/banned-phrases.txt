@@ -1,0 +1,50 @@
+# One banned phrase per line. Matched case-insensitively against project text.
+# These are AI-voice clichés — if a sentence needs one, rewrite the sentence.
+delve
+in today's fast-paced
+it's important to note
+it is important to note
+furthermore
+moreover
+additionally,
+seamless
+robust
+cutting-edge
+state-of-the-art
+state of the art
+game-changer
+game changer
+unlock the
+unleash
+tap into the power
+elevate your
+tapestry
+navigate the complexities
+landscape of
+let's dive in
+dive into
+embark on
+journey into
+realm of
+bustling
+vibrant community
+testament to
+beacon of
+harness the power
+supercharge
+revolutionize
+pave the way
+in the world of
+whether you're a
+at its core,
+look no further
+rest assured
+feel free to
+# AI design-speak (designm) — banned in docs and UI copy
+designm
+glassmorphism
+neumorphism
+bento grid
+ai-generated look
+purple gradient
+hero gradient

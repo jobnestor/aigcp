@@ -87,6 +87,11 @@ func NewRegistry() *Registry {
 // NewRegistryWithHashes creates a Registry including a hash-based detector
 // for the given hex SHA-256 hashes (exact secret values, never stored in plain).
 func NewRegistryWithHashes(hexHashes []string) *Registry {
+	return NewRegistryFull(hexHashes, nil)
+}
+
+// NewRegistryFull creates a Registry with optional hash-based and voice detectors.
+func NewRegistryFull(hexHashes []string, bannedPhrases []string) *Registry {
 	r := &Registry{}
 	// Register secret detectors.
 	for _, d := range DefaultSecretDetectors() {
@@ -104,6 +109,10 @@ func NewRegistryWithHashes(hexHashes []string) *Registry {
 	}
 	// Register prompt-injection detector.
 	r.detectors = append(r.detectors, NewInjectionDetector())
+	// Register AI-voice detector.
+	if len(bannedPhrases) > 0 {
+		r.detectors = append(r.detectors, NewVoiceDetector(bannedPhrases))
+	}
 	return r
 }
 

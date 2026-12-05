@@ -349,7 +349,51 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	}
 	defer resp.Body.Close()
 
-	// Copy response headers.
+	// SSE / streaming: pipe through chunk-by-chunk, accumulating for audit.
+	// Headers must be sent before streaming starts.
+	ct := resp.Header.Get("Content-Type")
+	if strings.HasPrefix(ct, "text/event-stream") {
+		for k, vals := range resp.Header {
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+		w.Header().Set("X-Aigcp-Decision", "allow")
+		w.Header().Set("X-Aigcp-Trace", traceID)
+		w.WriteHeader(resp.StatusCode)
+		g.streamResponse(w, r, resp.Body, traceID, principal.Name)
+		return
+	}
+
+	// Non-streaming: read the full body FIRST so response policy can replace it
+	// before any headers are sent.
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		slog.Error("reading upstream response", "error", err)
+		http.Error(w, `{"error":"reading upstream response"}`, http.StatusBadGateway)
+		return
+	}
+
+	respContent := extractContent(respBody)
+	respDetections := g.detector.DetectAll(respContent)
+	for _, d := range respDetections {
+		metrics.RecordDetection(string(d.Type), d.Name)
+	}
+
+	// Evaluate policies on the response too (endpoint marker: /response).
+	respResult := g.policyLoader.Evaluate(policy.EvalContext{
+		PrincipalType: string(principal.Type),
+		PrincipalID:   principal.ID,
+		PrincipalName: principal.Name,
+		Model:         model,
+		Provider:      g.routeFunc(model),
+		Endpoint:      "/response",
+		Detections:    respDetections,
+		Content:       respContent,
+	})
+	metrics.RecordRequest(string(respResult.Decision)+"_response", "/response")
+
+	// Now headers can be set knowing the final body.
 	for k, vals := range resp.Header {
 		for _, v := range vals {
 			w.Header().Add(k, v)
@@ -357,30 +401,34 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	}
 	w.Header().Set("X-Aigcp-Decision", "allow")
 	w.Header().Set("X-Aigcp-Trace", traceID)
-	w.WriteHeader(resp.StatusCode)
 
-	// SSE / streaming: pipe through chunk-by-chunk, accumulating for audit.
-	ct := resp.Header.Get("Content-Type")
-	if strings.HasPrefix(ct, "text/event-stream") {
-		g.streamResponse(w, r, resp.Body, traceID, principal.Name)
-		return
-	}
-
-	// Non-streaming: read fully, scan, redact, reply.
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		slog.Error("reading upstream response", "error", err)
-		return
-	}
-
-	respContent := extractContent(respBody)
-	respDetections := g.detector.DetectAll(respContent)
-	if len(respDetections) > 0 {
-		slog.Warn("detections in upstream response", "principal", principal.Name,
+	switch respResult.Decision {
+	case policy.ActionDeny:
+		slog.Warn("upstream response denied by policy", "principal", principal.Name,
 			"summary", detect.SummarizeDetections(respDetections))
-		redacted := detect.Redact(respContent, respDetections)
-		respBody = replaceContent(respBody, redacted)
+		w.Header().Del("Content-Length") // body is replaced; let Go re-frame
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"error": "upstream response blocked by policy",
+			"trace": traceID,
+			"detections": detect.SummarizeDetections(respDetections),
+		})
+		return
+	default:
+		if len(respDetections) > 0 {
+			slog.Warn("detections in upstream response", "principal", principal.Name,
+				"summary", detect.SummarizeDetections(respDetections))
+			if respResult.ShouldRedact {
+				redacted := detect.Redact(respContent, respDetections)
+				respBody = replaceContent(respBody, redacted)
+			}
+		}
 	}
+
+	// Content-Length may be stale after redaction; drop it so Go re-frames.
+	w.Header().Del("Content-Length")
+	w.WriteHeader(resp.StatusCode)
 
 	if traceID != "" {
 		g.audit.RecordResponse(r.Context(), traceID, respContent, g.logFull)
@@ -492,7 +540,7 @@ func replaceContent(body []byte, newContent string) []byte {
 		return []byte(newContent)
 	}
 
-	// Replace messages[].content.
+	// Replace messages[].content (request shape).
 	if msgs, ok := parsed["messages"].([]interface{}); ok {
 		for i, m := range msgs {
 			if msg, ok := m.(map[string]interface{}); ok {
@@ -503,6 +551,22 @@ func replaceContent(body []byte, newContent string) []byte {
 			}
 		}
 		parsed["messages"] = msgs
+	}
+
+	// Replace choices[].message.content (response shape).
+	if choices, ok := parsed["choices"].([]interface{}); ok {
+		for i, c := range choices {
+			if choice, ok := c.(map[string]interface{}); ok {
+				if msg, ok := choice["message"].(map[string]interface{}); ok {
+					if _, isStr := msg["content"].(string); isStr {
+						msg["content"] = newContent
+						choice["message"] = msg
+						choices[i] = choice
+					}
+				}
+			}
+		}
+		parsed["choices"] = choices
 	}
 
 	out, err := json.Marshal(parsed)

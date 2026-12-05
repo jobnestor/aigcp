@@ -54,6 +54,8 @@ func main() {
 		packCmd(polLoader, os.Args[2:])
 	case "secret":
 		secretCmd(os.Args[2:])
+	case "voice":
+		voiceCmd(os.Args[2:])
 	case "admin":
 		adminCmd(ctx, store, os.Args[2:])
 	default:
@@ -346,6 +348,42 @@ func readPassword() (string, error) {
 	return strings.TrimRight(string(buf), "\r"), nil
 }
 
+// voiceCmd syncs the banned-phrases list from another project (e.g. deploy_jobster).
+func voiceCmd(args []string) {
+	if len(args) == 0 {
+		fmt.Println("Usage: aigcp voice <sync [source-file]>")
+		os.Exit(1)
+	}
+	polDir := os.Getenv("POLICIES_DIR")
+	if polDir == "" {
+		polDir = "policies"
+	}
+	dst := polDir + "/banned-phrases.txt"
+
+	switch args[0] {
+	case "sync":
+		src := ""
+		if len(args) > 1 {
+			src = args[1]
+		} else {
+			src = "/c/Users/user/projects/deploy_jobster/voice/banned-phrases.txt"
+		}
+		data, err := os.ReadFile(src)
+		if err != nil {
+			fatal("reading %s: %v", src, err)
+		}
+		if err := os.WriteFile(dst, data, 0644); err != nil {
+			fatal("%v", err)
+		}
+		phrases, _ := detect.LoadPhrasesFromFile(dst)
+		fmt.Printf("Synced %d banned phrases from %s to %s\n", len(phrases), src, dst)
+		fmt.Println("Start the server with VOICE_BANNED_FILE=" + dst)
+	default:
+		fmt.Println("Unknown voice subcommand:", args[0])
+		os.Exit(1)
+	}
+}
+
 func usage() {
 	fmt.Println(`aigcp CLI - manage the AI gateway control plane
 
@@ -363,6 +401,7 @@ Usage:
   aigcp secret hash              print sha256 of a secret (reads stdin, never stored)
   aigcp secret add <sha256>      add a hash to the blocklist file
   aigcp secret list              list hashes (prefixes only)
+  aigcp voice sync [source]      sync banned-phrases list (default: deploy_jobster)
   aigcp admin create <username> <password>
 
 Env: DATABASE_URL (default: aigcp.db), POLICIES_DIR (default: policies),

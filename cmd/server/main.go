@@ -70,7 +70,17 @@ func main() {
 			slog.Warn("could not load SECRET_HASHES_FILE", "error", err)
 		}
 	}
-	detector := detect.NewRegistryWithHashes(hexHashes)
+	// AI-voice banned phrases (e.g. synced from deploy_jobster voice/banned-phrases.txt).
+	var bannedPhrases []string
+	if vf := os.Getenv("VOICE_BANNED_FILE"); vf != "" {
+		if p, err := detect.LoadPhrasesFromFile(vf); err == nil && len(p) > 0 {
+			bannedPhrases = p
+			slog.Info("voice banned phrases loaded", "file", vf, "count", len(p))
+		} else if err != nil {
+			slog.Warn("could not load VOICE_BANNED_FILE", "error", err)
+		}
+	}
+	detector := detect.NewRegistryFull(hexHashes, bannedPhrases)
 	policyLoader := policy.NewLoaderWithPack(cfg.PoliciesDir, cfg.PolicyPack, store)
 	if cfg.PolicyPack != "" {
 		slog.Info("loading policy pack", "pack", cfg.PolicyPack)
