@@ -153,9 +153,12 @@ func main() {
 	handler := http.Handler(mux)
 
 	var srv *http.Server
-	if cfg.TLSMode == "autocert" {
+	switch cfg.TLSMode {
+	case "autocert":
 		srv = startAutocert(cfg, mux)
-	} else {
+	case "cert":
+		srv = startWithCert(cfg, mux)
+	default:
 		srv = &http.Server{
 			Addr:         cfg.ListenAddr,
 			Handler:      handler,
@@ -179,6 +182,25 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	srv.Shutdown(ctx)
+}
+
+// startWithCert runs aigcp with TLS using the operator's own certificate files.
+func startWithCert(cfg *config.Config, mux *http.ServeMux) *http.Server {
+	srv := &http.Server{
+		Addr:         cfg.ListenAddr,
+		Handler:      mux,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 180 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+	go func() {
+		slog.Info("aigcp server starting (TLS, custom cert)", "addr", cfg.ListenAddr, "cert", cfg.TLSCertFile)
+		if err := srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile); err != nil && err != http.ErrServerClosed {
+			slog.Error("server error", "error", err)
+			os.Exit(1)
+		}
+	}()
+	return srv
 }
 
 // startAutocert runs aigcp with built-in TLS via Let's Encrypt (autocert).

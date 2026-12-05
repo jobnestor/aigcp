@@ -1,4 +1,15 @@
-# Deploying aigcp behind HTTPS
+# Deploying aigcp with TLS
+
+## Choosing a TLS option
+
+| Option | When | Setup |
+|--------|------|-------|
+| `TLS_MODE=autocert` | public domain, ports 80/443 open | `TLS_DOMAIN=...`, nothing else |
+| `TLS_MODE=cert` | you already have a cert (CA, Cloudflare, wildcard) | `TLS_CERT_FILE` + `TLS_KEY_FILE` |
+| reverse proxy (Caddy/nginx) | LAN, Docker internal, behind Cloudflare | proxy terminates TLS, `COOKIE_SECURE=true` |
+| no TLS | localhost only | default |
+
+
 
 aigcp itself speaks plain HTTP. In production, put it behind a reverse proxy
 that terminates TLS (Caddy, nginx, or Cloudflare Tunnel). Never expose it
@@ -16,6 +27,18 @@ TLS_MODE=autocert TLS_DOMAIN=ai-gateway.example.com TLS_EMAIL=admin@example.com 
 - `:443` serves HTTPS with an auto-renewed cert (cached in `TLS_CACHE_DIR`, persist it).
 - `:80` answers ACME HTTP-01 challenges and redirects everything else to HTTPS.
 - `COOKIE_SECURE` is forced on. Config is validated at startup (missing `TLS_DOMAIN` fails fast).
+
+## Option 0b: your own certificate
+
+aigcp can serve TLS directly with a certificate you already have (e.g. from
+your CA, Cloudflare Origin cert, or a wildcard cert):
+
+```bash
+TLS_MODE=cert TLS_CERT_FILE=/etc/aigcp/fullchain.pem TLS_KEY_FILE=/etc/aigcp/privkey.pem LISTEN_ADDR=:443 ./bin/server
+```
+
+The cert/key pair is validated at startup (bad pair fails fast).
+`COOKIE_SECURE` is forced on. Self-signed certs work for internal deployments.
 
 ## Option 1: reverse proxy (Caddy, simplest when aigcp runs on a LAN/private host)
 

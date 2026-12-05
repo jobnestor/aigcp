@@ -3,6 +3,7 @@ package config
 
 import (
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -56,7 +57,7 @@ type Config struct {
 	// CookieSecure marks session cookies Secure (set when behind HTTPS proxy).
 	CookieSecure bool
 
-	// TLSMode: "" (off), "autocert" (built-in Let's Encrypt via autocert).
+	// TLSMode: "" (off), "autocert" (Let's Encrypt), "cert" (own cert files).
 	TLSMode string
 	// TLSDomain is the hostname for autocert.
 	TLSDomain string
@@ -64,6 +65,9 @@ type Config struct {
 	TLSCacheDir string
 	// TLSEmail is the Let's Encrypt contact email.
 	TLSEmail string
+	// TLSCertFile / TLSKeyFile are PEM paths for TLSMode=cert.
+	TLSCertFile string
+	TLSKeyFile  string
 	// HTTPAddr is the plain-HTTP listen address for ACME challenges + redirect
 	// (default :80; only used when TLSMode=autocert).
 	HTTPAddr string
@@ -90,15 +94,29 @@ func Load() (*Config, error) {
 		TLSDomain:          os.Getenv("TLS_DOMAIN"),
 		TLSCacheDir:        envOrDefault("TLS_CACHE_DIR", "certs"),
 		TLSEmail:           os.Getenv("TLS_EMAIL"),
+		TLSCertFile:        os.Getenv("TLS_CERT_FILE"),
+		TLSKeyFile:         os.Getenv("TLS_KEY_FILE"),
 		HTTPAddr:           envOrDefault("HTTP_ADDR", ":80"),
 	}
 
-	// Autocert implies secure cookies and a valid domain.
-	if cfg.TLSMode == "autocert" {
+	// TLS modes imply secure cookies and validate their inputs.
+	switch cfg.TLSMode {
+	case "autocert":
 		cfg.CookieSecure = true
 		if cfg.TLSDomain == "" {
 			return nil, fmt.Errorf("TLS_MODE=autocert requires TLS_DOMAIN")
 		}
+	case "cert":
+		cfg.CookieSecure = true
+		if cfg.TLSCertFile == "" || cfg.TLSKeyFile == "" {
+			return nil, fmt.Errorf("TLS_MODE=cert requires TLS_CERT_FILE and TLS_KEY_FILE")
+		}
+		if _, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile); err != nil {
+			return nil, fmt.Errorf("loading TLS cert/key: %w", err)
+		}
+	case "":
+	default:
+		return nil, fmt.Errorf("TLS_MODE must be empty, 'autocert', or 'cert', got %q", cfg.TLSMode)
 	}
 
 	// Validate log mode.
