@@ -7,12 +7,14 @@ func DefaultPIIDetectors() []*RegexDetector {
 		NewRegexDetector("email", TypePII,
 			`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`),
 
-		// Phone numbers (international and US formats)
+		// Phone numbers (US and international formats, with or without spaces)
 		NewRegexDetector("phone", TypePII,
-			// International format: +1234567890 or +1 234 567 8901
+			// US format: +1 234 567 8901, (234) 567-8901, 234-567-8901
 			`\+?1?[\s\-.]?\(?\d{3}\)?[\s\-.]?\d{3}[\s\-.]?\d{4}`,
-			// Compact international
-			`\+[1-9]\d{6,14}`),
+			// Compact international: +1234567890
+			`\+[1-9]\d{6,14}`,
+			// Spaced international: +47 123 45 678, +47 12 34 56 78
+			`\+[1-9]\d{0,2}(?:[\s\-.]\d{2,4}){2,5}`),
 
 		// US Social Security Number
 		NewRegexDetector("national_id", TypePII,

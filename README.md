@@ -17,24 +17,31 @@ AI Agent ──► aigcp ──► LLM Provider (OpenAI / Anthropic / local)
 
 ## Status
 
-**Foundation built, server not yet wired.** The core packages are implemented
-(auth, detection, policy engine, database layer, config) but the HTTP server
-entry point (`cmd/server`), CLI (`cmd/cli`), gateway proxy, and web admin UI
-are still empty scaffolds.
+**Working server.** Gateway proxy, admin UI, policy engine, detection, audit,
+approvals, and CLI are all implemented and smoke-tested.
 
-| Package | Status | What it does |
-|---------|--------|--------------|
-| `internal/auth` | ✅ done | Agent API keys (bcrypt-hashed, `aigcp_` prefix), admin sessions (HMAC-signed cookies), CSRF, scope middleware |
-| `internal/detect` | ✅ done | Regex detectors for secrets (AWS, OpenAI, GitHub, Stripe, JWT, private keys…) and PII (email, phone, SSN, address), with redaction |
-| `internal/policy` | ✅ done | YAML-driven rules with priority, conditions (field/operator/value), actions: `allow`, `deny`, `redact`, `require_approval` |
-| `internal/database` | ✅ done | SQLite store with migrations (agents, admin_users, policies, approval_requests, audit_events); interface allows Postgres later |
-| `internal/config` | ✅ done | Env-var config with defaults, validation, auto-generated session secret |
-| `cmd/server` | ❌ empty | HTTP server entry point |
-| `cmd/cli` | ❌ empty | CLI for managing agents/policies |
-| `internal/gateway` | ❌ empty | Upstream proxy (chat completions, tool execution) |
-| `internal/web` | ❌ empty | Admin dashboard (templates + static assets) |
-| `internal/approval` | ❌ empty | Approval workflow logic |
-| `internal/audit` | ❌ empty | Audit event helpers (store interface exists) |
+| Package | What it does |
+|---------|--------------|
+| `internal/auth` | Agent API keys (bcrypt-hashed, `aigcp_` prefix), admin sessions (HMAC-signed cookies), CSRF, scope middleware |
+| `internal/detect` | Regex detectors for secrets (AWS, OpenAI, GitHub, Stripe, JWT, private keys…) and PII (email, phone, SSN, address), with redaction |
+| `internal/policy` | YAML-driven rules with priority, conditions (field/operator/value), actions: `allow`, `deny`, `redact`, `require_approval`; unit-tested |
+| `internal/database` | Pure-Go SQLite (modernc, no CGO) with migrations; interface allows Postgres later |
+| `internal/gateway` | Reverse proxy with detection + policy enforcement, SSE streaming, approval replay |
+| `internal/web` | Admin dashboard: login, agents CRUD, policies import/export, approvals, audit log |
+| `internal/approval` | Approval workflow: create, poll, decide, replay on approval |
+| `internal/audit` | Append-only audit log with trace IDs, hashes, optional full text |
+| `internal/middleware` | Per-principal rate limiter |
+| `cmd/server` | HTTP server wiring all services, graceful shutdown, admin bootstrap |
+| `cmd/cli` | Manage agents, policies, admin users from the CLI |
+
+### Gateway endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/v1/chat/completions` | Proxied to upstream after policy check |
+| `GET` | `/v1/approvals/{id}` | Poll approval; replays upstream when approved |
+| `GET` | `/health` | Health check (no auth) |
+| `GET/POST` | `/admin/*` | Admin web UI |
 
 ## Quick start
 

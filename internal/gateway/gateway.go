@@ -15,6 +15,7 @@ import (
 	"github.com/yourorg/aigcp/internal/approval"
 	"github.com/yourorg/aigcp/internal/audit"
 	"github.com/yourorg/aigcp/internal/auth"
+	"github.com/yourorg/aigcp/internal/database"
 	"github.com/yourorg/aigcp/internal/detect"
 	"github.com/yourorg/aigcp/internal/policy"
 )
@@ -48,6 +49,12 @@ func New(upstreamBaseURL, upstreamAPIKey string, det *detect.Registry, pl *polic
 // ServeHTTP handles an incoming AI API request, enforcing policies before
 // proxying to the upstream provider.
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Approval poll/replay: GET /v1/approvals/{id}
+	if strings.HasPrefix(r.URL.Path, "/v1/approvals/") && r.Method == http.MethodGet {
+		g.handleApprovalPoll(w, r)
+		return
+	}
+
 	principal := auth.PrincipalFromContext(r.Context())
 	if principal == nil {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
@@ -151,6 +158,73 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.proxyRequest(w, r, forwardBody, principal, model, traceID, detectionsSummary, result.AppliedRules)
 }
 
+// handleApprovalPoll lets an agent poll an approval and, once approved,
+// replays the original request upstream and returns the real response.
+func (g *Gateway) handleApprovalPoll(w http.ResponseWriter, r *http.Request) {
+	principal := auth.PrincipalFromContext(r.Context())
+	if principal == nil {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/v1/approvals/")
+	apReq, err := g.approvals.Get(r.Context(), id)
+	if err != nil {
+		http.Error(w, `{"error":"approval not found"}`, http.StatusNotFound)
+		return
+	}
+	// Only the requesting principal can poll.
+	if apReq.PrincipalID != principal.ID {
+		http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	switch apReq.Status {
+	case "pending":
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(map[string]string{"status": "pending", "approval_id": id})
+	case "denied":
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]string{"status": "denied", "approval_id": id})
+	case "approved":
+		// Replay the original request upstream.
+		w.Header().Set("X-Aigcp-Decision", "allow")
+		g.replayApproved(w, r, apReq, principal)
+	}
+}
+
+// replayApproved re-sends a previously approved request to the upstream LLM.
+func (g *Gateway) replayApproved(w http.ResponseWriter, r *http.Request, apReq *database.ApprovalRequest, principal *auth.Principal) {
+	body := []byte(apReq.RequestBody)
+	if len(body) == 0 {
+		http.Error(w, `{"error":"no stored request body"}`, http.StatusBadRequest)
+		return
+	}
+	// Build a synthetic request to the original endpoint.
+	model := extractModel(body)
+	fakeReq := r.Clone(r.Context())
+	fakeReq.Method = http.MethodPost
+	fakeReq.URL.Path = "/v1/chat/completions"
+	fakeReq.Body = io.NopCloser(bytes.NewReader(body))
+
+	// Log audit for the replay.
+	event, _ := g.audit.Record(r.Context(), audit.RecordInput{
+		PrincipalType: string(principal.Type),
+		PrincipalID:   principal.ID,
+		Endpoint:      "/v1/chat/completions (approved replay)",
+		Method:        "POST",
+		Model:         model,
+		Decision:      "allow (approved)",
+		Content:       extractContent(body),
+		LogFull:       g.logFull,
+	})
+	traceID := ""
+	if event != nil {
+		traceID = event.TraceID
+	}
+	g.proxyRequest(w, fakeReq, body, principal, model, traceID, "", nil)
+}
+
 // proxyRequest forwards the (possibly redacted) request to the upstream LLM
 // provider and streams the response back.
 func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []byte, principal *auth.Principal, model, traceID, detectionsSummary string, appliedRules []policy.AppliedRule) {
@@ -181,30 +255,7 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	}
 	defer resp.Body.Close()
 
-	// Read response body for detection + audit.
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		http.Error(w, `{"error":"reading upstream response"}`, http.StatusBadGateway)
-		return
-	}
-
-	// Scan response for secrets/PII.
-	respContent := extractContent(respBody)
-	respDetections := g.detector.DetectAll(respContent)
-	if len(respDetections) > 0 {
-		slog.Warn("detections in upstream response", "principal", principal.Name,
-			"summary", detect.SummarizeDetections(respDetections))
-		// Redact response too.
-		redacted := detect.Redact(respContent, respDetections)
-		respBody = replaceContent(respBody, redacted)
-	}
-
-	// Record response audit.
-	if traceID != "" {
-		g.audit.RecordResponse(r.Context(), traceID, respContent, g.logFull)
-	}
-
-	// Copy response headers and body.
+	// Copy response headers.
 	for k, vals := range resp.Header {
 		for _, v := range vals {
 			w.Header().Add(k, v)
@@ -213,7 +264,71 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	w.Header().Set("X-Aigcp-Decision", "allow")
 	w.Header().Set("X-Aigcp-Trace", traceID)
 	w.WriteHeader(resp.StatusCode)
+
+	// SSE / streaming: pipe through chunk-by-chunk, accumulating for audit.
+	ct := resp.Header.Get("Content-Type")
+	if strings.HasPrefix(ct, "text/event-stream") {
+		g.streamResponse(w, r, resp.Body, traceID, principal.Name)
+		return
+	}
+
+	// Non-streaming: read fully, scan, redact, reply.
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		slog.Error("reading upstream response", "error", err)
+		return
+	}
+
+	respContent := extractContent(respBody)
+	respDetections := g.detector.DetectAll(respContent)
+	if len(respDetections) > 0 {
+		slog.Warn("detections in upstream response", "principal", principal.Name,
+			"summary", detect.SummarizeDetections(respDetections))
+		redacted := detect.Redact(respContent, respDetections)
+		respBody = replaceContent(respBody, redacted)
+	}
+
+	if traceID != "" {
+		g.audit.RecordResponse(r.Context(), traceID, respContent, g.logFull)
+	}
 	w.Write(respBody)
+}
+
+// streamResponse pipes an SSE (or any streaming) response through to the
+// client while accumulating the content for post-hoc audit logging.
+func (g *Gateway) streamResponse(w http.ResponseWriter, r *http.Request, body io.Reader, traceID, principalName string) {
+	flusher, _ := w.(http.Flusher)
+	buf := make([]byte, 4096)
+	var accumulated strings.Builder
+
+	for {
+		n, err := body.Read(buf)
+		if n > 0 {
+			accumulated.Write(buf[:n])
+			w.Write(buf[:n])
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			slog.Error("stream read error", "error", err)
+			break
+		}
+	}
+
+	// Post-stream: scan accumulated content for audit.
+	content := extractContent([]byte(accumulated.String()))
+	detections := g.detector.DetectAll(content)
+	if len(detections) > 0 {
+		slog.Warn("detections in streamed response", "principal", principalName,
+			"summary", detect.SummarizeDetections(detections))
+	}
+	if traceID != "" {
+		g.audit.RecordResponse(r.Context(), traceID, content, g.logFull)
+	}
 }
 
 // extractContent pulls the text content out of an OpenAI-style chat completion
