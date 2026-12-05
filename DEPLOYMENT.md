@@ -4,7 +4,22 @@ aigcp itself speaks plain HTTP. In production, put it behind a reverse proxy
 that terminates TLS (Caddy, nginx, or Cloudflare Tunnel). Never expose it
 directly on the internet.
 
-## Caddy (simplest)
+## Option 0: built-in TLS (autocert, no proxy needed)
+
+aigcp can terminate TLS itself with Let's Encrypt. Requires a public domain
+and ports 80 + 443 open.
+
+```bash
+TLS_MODE=autocert TLS_DOMAIN=ai-gateway.example.com TLS_EMAIL=admin@example.com TLS_CACHE_DIR=/data/certs LISTEN_ADDR=:443 HTTP_ADDR=:80 ./bin/server
+```
+
+- `:443` serves HTTPS with an auto-renewed cert (cached in `TLS_CACHE_DIR`, persist it).
+- `:80` answers ACME HTTP-01 challenges and redirects everything else to HTTPS.
+- `COOKIE_SECURE` is forced on. Config is validated at startup (missing `TLS_DOMAIN` fails fast).
+
+## Option 1: reverse proxy (Caddy, simplest when aigcp runs on a LAN/private host)
+
+
 
 ```caddyfile
 ai-gateway.example.com {
@@ -14,7 +29,7 @@ ai-gateway.example.com {
 
 Caddy auto-provisions Let's Encrypt certificates.
 
-## nginx
+## Option 2: nginx
 
 ```nginx
 server {

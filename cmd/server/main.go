@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"golang.org/x/crypto/acme/autocert"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/jobnestor/aigcp/internal/approval"
@@ -149,22 +150,27 @@ func main() {
 	)
 	mux.Handle("/v1/", gwHandler)
 
-	srv := &http.Server{
-		Addr:         cfg.ListenAddr,
-		Handler:      mux,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 180 * time.Second,
-		IdleTimeout:  60 * time.Second,
-	}
+	handler := http.Handler(mux)
 
-	// Graceful shutdown.
-	go func() {
-		slog.Info("aigcp server starting", "addr", cfg.ListenAddr, "upstream", cfg.UpstreamBaseURL)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("server error", "error", err)
-			os.Exit(1)
+	var srv *http.Server
+	if cfg.TLSMode == "autocert" {
+		srv = startAutocert(cfg, mux)
+	} else {
+		srv = &http.Server{
+			Addr:         cfg.ListenAddr,
+			Handler:      handler,
+			ReadTimeout:  30 * time.Second,
+			WriteTimeout: 180 * time.Second,
+			IdleTimeout:  60 * time.Second,
 		}
-	}()
+		go func() {
+			slog.Info("aigcp server starting", "addr", cfg.ListenAddr, "upstream", cfg.UpstreamBaseURL)
+			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				slog.Error("server error", "error", err)
+				os.Exit(1)
+			}
+		}()
+	}
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -173,6 +179,53 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	srv.Shutdown(ctx)
+}
+
+// startAutocert runs aigcp with built-in TLS via Let's Encrypt (autocert).
+// It serves HTTPS on cfg.ListenAddr (use :443) and plain HTTP on cfg.HTTPAddr
+// for ACME HTTP-01 challenges plus redirect to HTTPS.
+func startAutocert(cfg *config.Config, mux *http.ServeMux) *http.Server {
+	m := &autocert.Manager{
+		Prompt:     autocert.AcceptTOS,
+		Cache:      autocert.DirCache(cfg.TLSCacheDir),
+		HostPolicy: autocert.HostWhitelist(cfg.TLSDomain),
+	}
+	if cfg.TLSEmail != "" {
+		m.Email = cfg.TLSEmail
+	}
+
+	// Plain HTTP: ACME challenge + redirect everything else to HTTPS.
+	httpMux := http.NewServeMux()
+	httpMux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://"+cfg.TLSDomain+r.URL.RequestURI(), http.StatusMovedPermanently)
+	}))
+	httpMux.Handle("/", m.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://"+cfg.TLSDomain+r.URL.RequestURI(), http.StatusMovedPermanently)
+	})))
+
+	go func() {
+		slog.Info("HTTP (ACME + redirect) listening", "addr", cfg.HTTPAddr)
+		if err := http.ListenAndServe(cfg.HTTPAddr, httpMux); err != nil && err != http.ErrServerClosed {
+			slog.Error("http server error", "error", err)
+		}
+	}()
+
+	srv := &http.Server{
+		Addr:         cfg.ListenAddr,
+		Handler:      mux,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 180 * time.Second,
+		IdleTimeout:  60 * time.Second,
+		TLSConfig:    m.TLSConfig(),
+	}
+	go func() {
+		slog.Info("aigcp server starting (TLS autocert)", "addr", cfg.ListenAddr, "domain", cfg.TLSDomain)
+		if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+			slog.Error("server error", "error", err)
+			os.Exit(1)
+		}
+	}()
+	return srv
 }
 
 // bootstrapAdmin creates the initial admin user if no admin exists yet.

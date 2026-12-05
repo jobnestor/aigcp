@@ -72,7 +72,7 @@ Point the gateway at a banned-phrases list (e.g. deploy_jobster's
 VOICE_BANNED_FILE=policies/banned-phrases.txt ./bin/server
 ```
 
-Detected phrases are redacted in the response (`[REDACTED:ai_voice:delve]`)
+Detected phrases are redacted in the response (see the detection name in the audit log)
 or denied, depending on the pack's `clean-ai-voice` rule. Requests are scanned
 too, so a prompt full of slop gets flagged on the way in as well.
 
