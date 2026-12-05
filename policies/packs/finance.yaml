@@ -6,6 +6,9 @@
     - id: no-secrets
       conditions: [{field: detection.type, operator: eq, value: secret}]
       action: deny
+    - id: no-custom-secrets
+      conditions: [{field: detection.name, operator: eq, value: custom_secret}]
+      action: deny
 - id: block-injection
   name: Block prompt injection
   priority: 15

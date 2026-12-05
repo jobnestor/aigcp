@@ -60,7 +60,17 @@ func main() {
 	}
 
 	// Build services.
-	detector := detect.NewRegistry()
+	// Hash-based custom secret detector: hashes only, from SECRET_HASHES_FILE.
+	var hexHashes []string
+	if hf := os.Getenv("SECRET_HASHES_FILE"); hf != "" {
+		if h, err := detect.LoadHashesFromFile(hf); err == nil && len(h) > 0 {
+			hexHashes = h
+			slog.Info("custom secret hashes loaded", "file", hf, "count", len(h))
+		} else if err != nil {
+			slog.Warn("could not load SECRET_HASHES_FILE", "error", err)
+		}
+	}
+	detector := detect.NewRegistryWithHashes(hexHashes)
 	policyLoader := policy.NewLoaderWithPack(cfg.PoliciesDir, cfg.PolicyPack, store)
 	if cfg.PolicyPack != "" {
 		slog.Info("loading policy pack", "pack", cfg.PolicyPack)

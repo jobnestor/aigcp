@@ -81,6 +81,12 @@ type Registry struct {
 
 // NewRegistry creates a Registry with the default set of detectors.
 func NewRegistry() *Registry {
+	return NewRegistryWithHashes(nil)
+}
+
+// NewRegistryWithHashes creates a Registry including a hash-based detector
+// for the given hex SHA-256 hashes (exact secret values, never stored in plain).
+func NewRegistryWithHashes(hexHashes []string) *Registry {
 	r := &Registry{}
 	// Register secret detectors.
 	for _, d := range DefaultSecretDetectors() {
@@ -88,6 +94,10 @@ func NewRegistry() *Registry {
 	}
 	// Register entropy-based secret detector.
 	r.detectors = append(r.detectors, NewEntropyDetector())
+	// Register hash-based custom secret detector.
+	if len(hexHashes) > 0 {
+		r.detectors = append(r.detectors, NewHashDetector(hexHashes))
+	}
 	// Register PII detectors.
 	for _, d := range DefaultPIIDetectors() {
 		r.detectors = append(r.detectors, d)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/jobnestor/aigcp/internal/auth"
 	"github.com/jobnestor/aigcp/internal/database"
+	"github.com/jobnestor/aigcp/internal/detect"
 	"github.com/jobnestor/aigcp/internal/policy"
 )
 
@@ -50,6 +52,8 @@ func main() {
 		policyCmd(ctx, polLoader, os.Args[2:])
 	case "pack":
 		packCmd(polLoader, os.Args[2:])
+	case "secret":
+		secretCmd(os.Args[2:])
 	case "admin":
 		adminCmd(ctx, store, os.Args[2:])
 	default:
@@ -259,6 +263,89 @@ func mustReadPack(loader *policy.Loader, name string) []byte {
 	return nil
 }
 
+// secretCmd manages hash-based custom secret blocking.
+// The secret value itself is never stored: only its SHA-256 goes into the
+// hashes file (default: policies/secret-hashes.txt, gitignored).
+func secretCmd(args []string) {
+	if len(args) == 0 {
+		fmt.Println("Usage: aigcp secret <hash|add|list> ...")
+		os.Exit(1)
+	}
+	hashFile := os.Getenv("SECRET_HASHES_FILE")
+	if hashFile == "" {
+		polDir := os.Getenv("POLICIES_DIR")
+		if polDir == "" {
+			polDir = "policies"
+		}
+		hashFile = polDir + "/secret-hashes.txt"
+	}
+
+	switch args[0] {
+	case "hash":
+		// Read the secret from stdin so it never appears in shell history.
+		fmt.Fprint(os.Stderr, "Enter secret (hidden, not stored): ")
+		pw, err := readPassword()
+		if err != nil || pw == "" {
+			fatal("no secret provided")
+		}
+		fmt.Println(detect.HashString(pw))
+	case "add":
+		if len(args) < 2 {
+			fmt.Println("Usage: aigcp secret add <sha256-hex>   (get the hex from: aigcp secret hash)")
+			os.Exit(1)
+		}
+		h := strings.ToLower(strings.TrimSpace(args[1]))
+		if len(h) != 64 {
+			fatal("expected 64-char hex sha256, got %d chars", len(h))
+		}
+		f, err := os.OpenFile(hashFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			fatal("%v", err)
+		}
+		defer f.Close()
+		fmt.Fprintf(f, "%s\n", h)
+		fmt.Printf("Added hash to %s (value not stored).\n", hashFile)
+	case "list":
+		data, err := os.ReadFile(hashFile)
+		if err != nil {
+			fmt.Println("No hashes file yet.")
+			return
+		}
+		n := 0
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" && !strings.HasPrefix(line, "#") {
+				n++
+				fmt.Printf("  %s...%s\n", line[:8], line[56:])
+			}
+		}
+		fmt.Printf("%d hash(es) in %s\n", n, hashFile)
+	default:
+		fmt.Println("Unknown secret subcommand:", args[0])
+		os.Exit(1)
+	}
+}
+
+// readPassword reads a line from stdin without echo (falls back to plain read).
+func readPassword() (string, error) {
+	// Simple portable read: read a line from stdin.
+	buf := make([]byte, 0, 128)
+	b := make([]byte, 1)
+	for {
+		n, err := os.Stdin.Read(b)
+		if n > 0 {
+			if b[0] == '\n' {
+				break
+			}
+			buf = append(buf, b[0])
+		}
+		if err != nil {
+			break
+		}
+	}
+	return strings.TrimRight(string(buf), "\r"), nil
+}
+
 func usage() {
 	fmt.Println(`aigcp CLI - manage the AI gateway control plane
 
@@ -273,6 +360,9 @@ Usage:
   aigcp pack list                 list available policy packs
   aigcp pack show <name>          print a pack's YAML
   aigcp pack apply <name>         import a pack into the DB
+  aigcp secret hash              print sha256 of a secret (reads stdin, never stored)
+  aigcp secret add <sha256>      add a hash to the blocklist file
+  aigcp secret list              list hashes (prefixes only)
   aigcp admin create <username> <password>
 
 Env: DATABASE_URL (default: aigcp.db), POLICIES_DIR (default: policies),

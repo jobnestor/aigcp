@@ -19,3 +19,7 @@ Thumbs.db
 
 # Logs
 *.log
+# sha256 hashes of sensitive values to block (never store the values themselves)
+# generate: aigcp secret hash  |  add: aigcp secret add <hash>
+# loaded via SECRET_HASHES_FILE (default: policies/secret-hashes.txt)
+policies/secret-hashes.txt

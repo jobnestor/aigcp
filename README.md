@@ -46,6 +46,22 @@ approvals, and CLI are all implemented and smoke-tested.
 | `GET` | `/metrics` | Prometheus metrics (no auth) |
 | `GET/POST` | `/admin/*` | Admin web UI (incl. `/admin/onboarding` getting-started wizard) |
 
+## Blocking specific sensitive values (hash-based)
+
+To block an exact value (a codename, an internal token) without writing it into
+a rule, store only its SHA-256 hash:
+
+```bash
+echo "acme-internal-codename" | ./bin/cli.exe secret hash   # prints hash; value never stored
+./bin/cli.exe secret add <hash>                             # appends to policies/secret-hashes.txt (gitignored)
+SECRET_HASHES_FILE=policies/secret-hashes.txt ./bin/server  # loads hashes at startup
+```
+
+The detector hashes every token, line, and word n-gram (up to 6 words) in the
+text and matches against the hash set. Packs include a `no-custom-secrets` rule
+(`detection.name == custom_secret` -> deny). The plaintext never appears in any
+policy, config, or log.
+
 ## Policy packs: set it and forget it
 
 Pre-built packs in `policies/packs/`: `balanced` (default), `strict`,

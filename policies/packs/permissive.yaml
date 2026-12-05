@@ -7,6 +7,9 @@
     - id: redact-secrets
       conditions: [{field: detection.type, operator: eq, value: secret}]
       action: redact
+    - id: redact-custom-secrets
+      conditions: [{field: detection.name, operator: eq, value: custom_secret}]
+      action: redact
 - id: redact-pii
   name: Redact PII
   priority: 20
