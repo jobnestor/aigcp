@@ -1,4 +1,4 @@
-# aigcp — AI Gateway Control Plane
+# aigcp: AI Gateway Control Plane
 
 A self-hosted proxy that sits between AI agents and LLM providers (OpenAI, etc.),
 inspecting and controlling every request: detecting secrets and PII, enforcing
@@ -34,7 +34,7 @@ approvals, and CLI are all implemented and smoke-tested.
 | `cmd/server` | HTTP server wiring all services, graceful shutdown, admin bootstrap |
 | `cmd/cli` | Manage agents, policies, admin users from the CLI |
 
-### Gateway endpoints (AGP v0.1 — see `PROTOCOL.md`)
+### Gateway endpoints (AGP v0.1, see `PROTOCOL.md`)
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -46,7 +46,7 @@ approvals, and CLI are all implemented and smoke-tested.
 | `GET` | `/metrics` | Prometheus metrics (no auth) |
 | `GET/POST` | `/admin/*` | Admin web UI (incl. `/admin/onboarding` getting-started wizard) |
 
-## Policy packs — set it and forget it
+## Policy packs: set it and forget it
 
 Pre-built packs in `policies/packs/`: `balanced` (default), `strict`,
 `permissive`, `gdpr`, `hipaa`, `finance`.
@@ -138,7 +138,7 @@ rules:
 - **Auth**: Bearer tokens for agents (`aigcp_...`), signed cookies for admin users, CSRF on mutations
 - **Detection**: pluggable regex detectors, runs on request and response content
 - **Policy**: deterministic evaluation, no LLM involved; full trace of applied rules
-- **Audit**: append-only `audit_events` table — trace ID, principal, decision, detections, policy trace, hashes (or full text in `full` mode)
+- **Audit**: append-only `audit_events` table: trace ID, principal, decision, detections, policy trace, hashes (or full text in `full` mode)
 - **Docker**: multi-stage build, `debian:bookworm-slim`, single `server` binary
 
 ## Development

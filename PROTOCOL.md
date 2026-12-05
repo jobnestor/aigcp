@@ -1,8 +1,8 @@
-# AGP — Agent Gateway Protocol, v0.1
+# AGP: Agent Gateway Protocol v0.1
 
 A minimal, open protocol for AI agents to talk to a policy-enforcing gateway.
 Complements MCP (tool access) and ACP (editor/agent UX): AGP is the **wire
-protocol between an agent and its gateway** — auth, pre-flight policy checks,
+protocol between an agent and its gateway:** auth, pre-flight policy checks,
 traced proxying, and human-approval polling.
 
 ## Design principles
@@ -37,7 +37,7 @@ GET /.well-known/agp
 
 ## Endpoints
 
-### `POST /v1/chat/completions` — proxied request
+### `POST /v1/chat/completions`: proxied request
 
 Standard OpenAI-compatible body. The gateway scans content, evaluates
 policies, then:
@@ -49,7 +49,7 @@ policies, then:
 | `redact` | upstream status | forwarded with `[REDACTED:*]` substitutions |
 | `require_approval` | 202 | `{"error":"request requires approval","approval_id","trace"}` |
 
-### `POST /v1/check` — pre-flight policy check (no forwarding)
+### `POST /v1/check`: pre-flight policy check (no forwarding)
 
 Same body as proxy. Returns what *would* happen:
 
@@ -64,15 +64,15 @@ Same body as proxy. Returns what *would* happen:
 
 Status codes: 200 = allow/redact (see `decision`), 403 = deny, 202 = require_approval.
 
-### `GET /v1/approvals/{id}` — poll approval; replay on approval
+### `GET /v1/approvals/{id}`: poll approval; replay on approval
 
 - 202 `{"status":"pending"}` while waiting
 - 403 `{"status":"denied"}` if denied
 - On approval: the original request is replayed upstream and the real
   response is returned (200 + upstream body, or SSE stream)
 
-### `GET /health` — `{"status":"ok"}` (no auth)
-### `GET /metrics` — Prometheus text format (no auth; scrape internally)
+### `GET /health`: `{"status":"ok"}` (no auth)
+### `GET /metrics`: Prometheus text format (no auth; scrape internally)
 
 ## Headers
 
