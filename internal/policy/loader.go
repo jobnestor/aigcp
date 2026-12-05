@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/yourorg/aigcp/internal/database"
@@ -18,7 +19,50 @@ type Loader struct {
 	mu          sync.RWMutex
 	policies    []Policy
 	policiesDir string
+	pack        string // named pack in <policiesDir>/packs/
 	store       database.Store
+}
+
+// loadPack loads a named policy pack from <policiesDir>/packs/<pack>.yaml.
+func (l *Loader) loadPack(pack string) ([]Policy, error) {
+	path := filepath.Join(l.policiesDir, "packs", pack+".yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading pack %s: %w", pack, err)
+	}
+	var list []Policy
+	if err := yaml.Unmarshal(data, &list); err != nil {
+		var single Policy
+		if err2 := yaml.Unmarshal(data, &single); err2 != nil {
+			return nil, fmt.Errorf("parsing pack %s: %w", pack, err)
+		}
+		list = []Policy{single}
+	}
+	for i := range list {
+		if list[i].ID == "" {
+			list[i].ID = fmt.Sprintf("%s#%d", pack, i)
+		}
+	}
+	return list, nil
+}
+
+// ListPacks returns available pack names in <policiesDir>/packs/.
+func (l *Loader) ListPacks() ([]string, error) {
+	dir := filepath.Join(l.policiesDir, "packs")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var packs []string
+	for _, e := range entries {
+		if !e.IsDir() && (strings.HasSuffix(e.Name(), ".yaml") || strings.HasSuffix(e.Name(), ".yml")) {
+			packs = append(packs, strings.TrimSuffix(strings.TrimSuffix(e.Name(), ".yaml"), ".yml"))
+		}
+	}
+	return packs, nil
 }
 
 // NewLoader creates a policy loader.
@@ -29,12 +73,28 @@ func NewLoader(policiesDir string, store database.Store) *Loader {
 	}
 }
 
+// NewLoaderWithPack creates a Loader that loads a named pack from
+// <policiesDir>/packs/<pack>.yaml instead of loose files.
+func NewLoaderWithPack(policiesDir, pack string, store database.Store) *Loader {
+	return &Loader{
+		policiesDir: policiesDir,
+		pack:        pack,
+		store:       store,
+	}
+}
+
 // Load reads policies from the YAML directory and database, merges them.
 func (l *Loader) Load() error {
 	var all []Policy
 
-	// Load from files.
-	filePolicies, err := l.loadFromDir()
+	// Load from files (pack or directory).
+	var filePolicies []Policy
+	var err error
+	if l.pack != "" {
+		filePolicies, err = l.loadPack(l.pack)
+	} else {
+		filePolicies, err = l.loadFromDir()
+	}
 	if err != nil {
 		slog.Warn("error loading file policies", "error", err)
 	} else {

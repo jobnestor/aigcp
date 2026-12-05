@@ -1,0 +1,37 @@
+# GDPR pack — EU data protection focus.
+# Deny on PII (don't even let it reach the model), block secrets/injection,
+# log full audit trail is recommended (LOG_MODE=full), approval for tools.
+- id: block-secrets
+  name: Block secrets
+  priority: 10
+  rules:
+    - id: no-secrets
+      conditions: [{field: detection.type, operator: eq, value: secret}]
+      action: deny
+- id: block-injection
+  name: Block prompt injection
+  priority: 15
+  rules:
+    - id: no-injection
+      conditions: [{field: detection.type, operator: eq, value: injection}]
+      action: deny
+- id: deny-pii
+  name: Deny PII (GDPR Art. 9 special categories + identifiers)
+  priority: 20
+  rules:
+    - id: no-pii
+      conditions: [{field: detection.type, operator: eq, value: pii}]
+      action: deny
+- id: approve-tools
+  name: Human approval for tools (Art. 22 automated decisions)
+  priority: 30
+  rules:
+    - id: approve-tools
+      conditions: [{field: endpoint, operator: contains, value: /tools/}]
+      action: require_approval
+- id: default-allow
+  name: Default allow
+  priority: 100
+  rules:
+    - id: allow
+      action: allow

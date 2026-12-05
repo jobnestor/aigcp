@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"os"
@@ -60,7 +61,10 @@ func main() {
 
 	// Build services.
 	detector := detect.NewRegistry()
-	policyLoader := policy.NewLoader(cfg.PoliciesDir, store)
+	policyLoader := policy.NewLoaderWithPack(cfg.PoliciesDir, cfg.PolicyPack, store)
+	if cfg.PolicyPack != "" {
+		slog.Info("loading policy pack", "pack", cfg.PolicyPack)
+	}
 	if err := policyLoader.Load(); err != nil {
 		slog.Error("policy load error", "error", err)
 		os.Exit(1)
@@ -91,6 +95,23 @@ func main() {
 
 	// Prometheus metrics (no auth — scrape internally).
 	mux.Handle("/metrics", promhttp.Handler())
+
+	// AGP discovery document (no auth).
+	mux.HandleFunc("GET /.well-known/agp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"protocol": "agp",
+			"version":  "0.1",
+			"endpoints": map[string]string{
+				"proxy":      "/v1/chat/completions",
+				"check":      "/v1/check",
+				"approvals":  "/v1/approvals/{id}",
+				"health":     "/health",
+				"metrics":    "/metrics",
+			},
+			"decisions": []string{"allow", "deny", "redact", "require_approval"},
+		})
+	})
 
 	// Admin web UI.
 	webSrv.RegisterRoutes(mux, authMW)

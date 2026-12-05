@@ -1,0 +1,35 @@
+# Finance pack — block secrets/injection, redact PII, approve all writes.
+- id: block-secrets
+  name: Block secrets and keys
+  priority: 10
+  rules:
+    - id: no-secrets
+      conditions: [{field: detection.type, operator: eq, value: secret}]
+      action: deny
+- id: block-injection
+  name: Block prompt injection
+  priority: 15
+  rules:
+    - id: no-injection
+      conditions: [{field: detection.type, operator: eq, value: injection}]
+      action: deny
+- id: redact-pii
+  name: Redact PII (account numbers, emails, phones)
+  priority: 20
+  rules:
+    - id: redact-pii
+      conditions: [{field: detection.type, operator: eq, value: pii}]
+      action: redact
+- id: approve-all-writes
+  name: Human approval for all AI-driven actions
+  priority: 30
+  rules:
+    - id: approve-writes
+      conditions: [{field: endpoint, operator: contains, value: /v1/}]
+      action: require_approval
+- id: default-allow
+  name: Default allow
+  priority: 100
+  rules:
+    - id: allow
+      action: allow

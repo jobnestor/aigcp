@@ -1,0 +1,29 @@
+# Permissive pack — redact secrets/PII but allow everything else.
+# Good for internal tools where availability matters more than lockdown.
+- id: redact-secrets
+  name: Redact secrets
+  priority: 10
+  rules:
+    - id: redact-secrets
+      conditions: [{field: detection.type, operator: eq, value: secret}]
+      action: redact
+- id: redact-pii
+  name: Redact PII
+  priority: 20
+  rules:
+    - id: redact-pii
+      conditions: [{field: detection.type, operator: eq, value: pii}]
+      action: redact
+- id: redact-injection
+  name: Redact injection patterns
+  priority: 25
+  rules:
+    - id: redact-injection
+      conditions: [{field: detection.type, operator: eq, value: injection}]
+      action: redact
+- id: default-allow
+  name: Default allow
+  priority: 100
+  rules:
+    - id: allow
+      action: allow

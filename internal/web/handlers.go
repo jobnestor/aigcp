@@ -75,6 +75,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux, authMW *auth.Middleware) {
 	protect("GET /admin/", s.handleDashboard)
 	protect("GET /admin/password", s.handlePasswordPage)
 	protect("POST /admin/password", s.handlePasswordChange)
+	protect("GET /admin/onboarding", s.handleOnboarding)
 	protect("GET /admin/agents", s.handleAgents)
 	protect("POST /admin/agents/create", s.handleAgentCreate)
 	protect("POST /admin/agents/rotate", s.handleAgentRotate)
@@ -121,6 +122,44 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
+// handleOnboarding shows a getting-started checklist with live status.
+func (s *Server) handleOnboarding(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	principal := auth.PrincipalFromContext(ctx)
+
+	// Step 1: password changed? (check if default "changeme" still matches)
+	pwChanged := true
+	if principal != nil {
+		if user, err := s.store.GetAdminUserByUsername(ctx, principal.Name); err == nil {
+			pwChanged = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("changeme")) != nil
+		}
+	}
+
+	// Step 2: policies loaded?
+	policies := s.policyLoader.GetPolicies()
+
+	// Step 3: agents exist?
+	agents, _ := s.agentService.ListAgents(ctx)
+	hasAgent := len(agents) > 0
+
+	// Step 4: any traffic?
+	stats, _ := s.store.GetDashboardStats(ctx)
+
+	// Step 5: packs available?
+	packs, _ := s.policyLoader.ListPacks()
+
+	token := auth.EnsureCSRFToken(w, r)
+	firstKey := ""
+	if hasAgent && agents[0].KeyPrefix != "" {
+		firstKey = agents[0].KeyPrefix + "…"
+	}
+	s.render(w, "onboarding.html", map[string]interface{}{
+		"CSRF": token, "PwChanged": pwChanged, "PolicyCount": len(policies),
+		"HasAgent": hasAgent, "AgentCount": len(agents), "FirstKey": firstKey,
+		"TotalRequests": stats.TotalAuditEvents, "Packs": packs,
+	})
 }
 
 // handlePasswordPage shows the change-password form.

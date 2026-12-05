@@ -34,14 +34,34 @@ approvals, and CLI are all implemented and smoke-tested.
 | `cmd/server` | HTTP server wiring all services, graceful shutdown, admin bootstrap |
 | `cmd/cli` | Manage agents, policies, admin users from the CLI |
 
-### Gateway endpoints
+### Gateway endpoints (AGP v0.1 — see `PROTOCOL.md`)
 
 | Method | Path | Description |
 |--------|------|-------------|
+| `GET` | `/.well-known/agp` | Protocol discovery document |
 | `POST` | `/v1/chat/completions` | Proxied to upstream after policy check |
+| `POST` | `/v1/check` | Pre-flight policy evaluation (no forwarding) |
 | `GET` | `/v1/approvals/{id}` | Poll approval; replays upstream when approved |
 | `GET` | `/health` | Health check (no auth) |
-| `GET/POST` | `/admin/*` | Admin web UI |
+| `GET` | `/metrics` | Prometheus metrics (no auth) |
+| `GET/POST` | `/admin/*` | Admin web UI (incl. `/admin/onboarding` getting-started wizard) |
+
+## Policy packs — set it and forget it
+
+Pre-built packs in `policies/packs/`: `balanced` (default), `strict`,
+`permissive`, `gdpr`, `hipaa`, `finance`.
+
+```bash
+POLICY_PACK=strict ./bin/server        # load a pack at startup
+aigcp pack list                        # list packs
+aigcp pack apply gdpr                  # import a pack into the DB
+```
+
+## Onboarding
+
+First login lands on **Getting started** (`/admin/onboarding`): a live
+checklist that walks through securing the admin account, picking a pack,
+creating an agent, sending a test request, and viewing the audit log.
 
 ## Quick start
 

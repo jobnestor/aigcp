@@ -1,0 +1,36 @@
+# Balanced pack — good default for most deployments.
+# Blocks secrets + injection, redacts PII, requires approval for tool execution.
+- id: block-secrets
+  name: Block secrets
+  priority: 10
+  rules:
+    - id: no-secrets
+      conditions: [{field: detection.type, operator: eq, value: secret}]
+      action: deny
+- id: block-injection
+  name: Block prompt injection
+  priority: 15
+  rules:
+    - id: no-injection
+      conditions: [{field: detection.type, operator: eq, value: injection}]
+      action: deny
+- id: redact-pii
+  name: Redact PII
+  priority: 20
+  rules:
+    - id: redact-pii
+      conditions: [{field: detection.type, operator: eq, value: pii}]
+      action: redact
+- id: approve-tools
+  name: Human approval for tools
+  priority: 30
+  rules:
+    - id: approve-tools
+      conditions: [{field: endpoint, operator: contains, value: /tools/}]
+      action: require_approval
+- id: default-allow
+  name: Default allow
+  priority: 100
+  rules:
+    - id: allow
+      action: allow

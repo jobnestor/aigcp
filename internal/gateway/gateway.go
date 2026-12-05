@@ -65,6 +65,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleApprovalPoll(w, r)
 		return
 	}
+	// Pre-flight policy check: POST /v1/check (AGP) — evaluate without forwarding.
+	if r.URL.Path == "/v1/check" && r.Method == http.MethodPost {
+		g.handleCheck(w, r)
+		return
+	}
 
 	principal := auth.PrincipalFromContext(r.Context())
 	if principal == nil {
@@ -173,6 +178,76 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Forward to upstream.
 	g.proxyRequest(w, r, forwardBody, principal, model, traceID, detectionsSummary, result.AppliedRules)
+}
+
+// handleCheck implements AGP POST /v1/check — pre-flight policy evaluation
+// without forwarding to the upstream.
+func (g *Gateway) handleCheck(w http.ResponseWriter, r *http.Request) {
+	principal := auth.PrincipalFromContext(r.Context())
+	if principal == nil {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"reading request body"}`, http.StatusBadRequest)
+		return
+	}
+	r.Body.Close()
+
+	content := extractContent(body)
+	model := extractModel(body)
+	detections := g.detector.DetectAll(content)
+	for _, d := range detections {
+		metrics.RecordDetection(string(d.Type), d.Name)
+	}
+
+	result := g.policyLoader.Evaluate(policy.EvalContext{
+		PrincipalType: string(principal.Type),
+		PrincipalID:   principal.ID,
+		PrincipalName: principal.Name,
+		Model:         model,
+		Provider:      g.routeFunc(model),
+		Endpoint:      "/v1/check",
+		Detections:    detections,
+		Content:       content,
+	})
+
+	// Audit the check too.
+	event, _ := g.audit.Record(r.Context(), audit.RecordInput{
+		PrincipalType:     string(principal.Type),
+		PrincipalID:       principal.ID,
+		Endpoint:          "/v1/check",
+		Method:            r.Method,
+		Model:             model,
+		Decision:          string(result.Decision) + " (check)",
+		DetectionsSummary: detect.SummarizeDetections(detections),
+		PolicyTrace:       result.AppliedRules,
+		Content:           content,
+		LogFull:           g.logFull,
+	})
+	trace := ""
+	if event != nil {
+		trace = event.TraceID
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Aigcp-Decision", string(result.Decision))
+	w.Header().Set("X-Aigcp-Trace", trace)
+
+	status := http.StatusOK
+	if result.Decision == policy.ActionDeny {
+		status = http.StatusForbidden
+	} else if result.Decision == policy.ActionRequireApproval {
+		status = http.StatusAccepted
+	}
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"decision":   string(result.Decision),
+		"trace":      trace,
+		"detections": detect.SummarizeDetections(detections),
+		"rules":      result.AppliedRules,
+	})
 }
 
 // handleApprovalPoll lets an agent poll an approval and, once approved,

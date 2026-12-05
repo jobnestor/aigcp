@@ -46,6 +46,10 @@ type Config struct {
 	// PoliciesDir is the directory to load YAML policy files from.
 	PoliciesDir string
 
+	// PolicyPack names a pre-built pack in <PoliciesDir>/packs/<name>.yaml.
+	// When set, it takes precedence over loose files in PoliciesDir.
+	PolicyPack string
+
 	// RateLimitPerMinute is the max requests per minute per principal.
 	RateLimitPerMinute int
 
@@ -67,6 +71,7 @@ func Load() (*Config, error) {
 		AdminPassword:      os.Getenv("ADMIN_PASSWORD"),
 		SessionSecret:      os.Getenv("SESSION_SECRET"),
 		PoliciesDir:        envOrDefault("POLICIES_DIR", "policies"),
+		PolicyPack:         os.Getenv("POLICY_PACK"),
 		RateLimitPerMinute: 60,
 		CookieSecure:       os.Getenv("COOKIE_SECURE") == "true",
 	}

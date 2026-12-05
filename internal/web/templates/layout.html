@@ -47,6 +47,7 @@
 {{if .Nav}}<nav>
   <span class="brand">aigcp</span>
   <a href="/admin" class="{{if eq .Page "dashboard"}}active{{end}}">Dashboard</a>
+  <a href="/admin/onboarding" class="{{if eq .Page "onboarding"}}active{{end}}">Getting started</a>
   <a href="/admin/agents" class="{{if eq .Page "agents"}}active{{end}}">Agents</a>
   <a href="/admin/policies" class="{{if eq .Page "policies"}}active{{end}}">Policies</a>
   <a href="/admin/approvals" class="{{if eq .Page "approvals"}}active{{end}}">Approvals</a>
