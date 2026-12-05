@@ -1,0 +1,147 @@
+// Command server runs the aigcp AI gateway control plane.
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/yourorg/aigcp/internal/approval"
+	"github.com/yourorg/aigcp/internal/audit"
+	"github.com/yourorg/aigcp/internal/auth"
+	"github.com/yourorg/aigcp/internal/config"
+	"github.com/yourorg/aigcp/internal/database"
+	"github.com/yourorg/aigcp/internal/detect"
+	"github.com/yourorg/aigcp/internal/gateway"
+	"github.com/yourorg/aigcp/internal/middleware"
+	"github.com/yourorg/aigcp/internal/policy"
+	"github.com/yourorg/aigcp/internal/web"
+)
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
+	cfg, err := config.Load()
+	if err != nil {
+		slog.Error("config error", "error", err)
+		os.Exit(1)
+	}
+
+	// Open database and run migrations.
+	store, err := database.NewSQLiteStore(cfg.DatabaseURL)
+	if err != nil {
+		slog.Error("database error", "error", err)
+		os.Exit(1)
+	}
+	defer store.Close()
+	if err := database.RunMigrations(store.DB()); err != nil {
+		slog.Error("migration error", "error", err)
+		os.Exit(1)
+	}
+
+	// Bootstrap admin user if none exists.
+	bootstrapAdmin(context.Background(), store, cfg)
+
+	// Build services.
+	detector := detect.NewRegistry()
+	policyLoader := policy.NewLoader(cfg.PoliciesDir, store)
+	if err := policyLoader.Load(); err != nil {
+		slog.Error("policy load error", "error", err)
+		os.Exit(1)
+	}
+	agentService := auth.NewAgentService(store)
+	sessionMgr := auth.NewSessionManager(cfg.SessionSecret)
+	authMW := auth.NewMiddleware(agentService, sessionMgr)
+	approvalSvc := approval.NewService(store)
+	auditRec := audit.NewRecorder(store)
+	gw := gateway.New(cfg.UpstreamBaseURL, cfg.UpstreamAPIKey, detector, policyLoader, approvalSvc, auditRec, cfg.LogMode == "full")
+	webSrv, err := web.NewServer(store, agentService, sessionMgr, policyLoader, approvalSvc)
+	if err != nil {
+		slog.Error("web server error", "error", err)
+		os.Exit(1)
+	}
+
+	// Rate limiter: per-principal, cfg.RateLimitPerMinute per minute.
+	rl := middleware.NewRateLimiter(cfg.RateLimitPerMinute, time.Minute)
+
+	// Routes.
+	mux := http.NewServeMux()
+
+	// Health check (no auth).
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	// Admin web UI.
+	webSrv.RegisterRoutes(mux, authMW)
+
+	// Gateway API (auth + rate limit required).
+	// Agents send requests here; they are proxied to the upstream LLM.
+	gwHandler := authMW.RequireAuth(
+		rl.Middleware(func(r *http.Request) string {
+			p := auth.PrincipalFromContext(r.Context())
+			if p != nil {
+				return p.ID
+			}
+			return r.RemoteAddr
+		})(gw),
+	)
+	mux.Handle("/v1/", gwHandler)
+
+	srv := &http.Server{
+		Addr:         cfg.ListenAddr,
+		Handler:      mux,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 180 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+
+	// Graceful shutdown.
+	go func() {
+		slog.Info("aigcp server starting", "addr", cfg.ListenAddr, "upstream", cfg.UpstreamBaseURL)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("server error", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+	slog.Info("shutting down")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv.Shutdown(ctx)
+}
+
+// bootstrapAdmin creates the initial admin user if no admin exists yet.
+func bootstrapAdmin(ctx context.Context, store database.Store, cfg *config.Config) {
+	_, err := store.GetAdminUserByUsername(ctx, cfg.AdminUsername)
+	if err == nil {
+		return // admin already exists
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(cfg.AdminPassword), bcrypt.DefaultCost)
+	if err != nil {
+		slog.Error("hashing admin password", "error", err)
+		os.Exit(1)
+	}
+	user := &database.AdminUser{
+		ID:           uuid.New().String(),
+		Username:     cfg.AdminUsername,
+		PasswordHash: string(hash),
+		CreatedAt:    time.Now().UTC(),
+	}
+	if err := store.CreateAdminUser(ctx, user); err != nil {
+		slog.Error("creating admin user", "error", err)
+		os.Exit(1)
+	}
+	slog.Info("bootstrap admin user created", "username", cfg.AdminUsername)
+}

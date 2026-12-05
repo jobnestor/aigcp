@@ -1,0 +1,12 @@
+{{define "page:login"}}
+<div style="max-width:320px;margin:80px auto">
+  <h1>aigcp admin</h1>
+  {{if .Error}}<div class="alert">{{.Error}}</div>{{end}}
+  <form method="POST" action="/admin/login" class="panel">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <p style="margin-bottom:10px"><input type="text" name="username" placeholder="Username" required style="width:100%"></p>
+    <p style="margin-bottom:14px"><input type="password" name="password" placeholder="Password" required style="width:100%"></p>
+    <button type="submit" style="width:100%">Sign in</button>
+  </form>
+</div>
+{{end}}

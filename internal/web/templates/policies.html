@@ -1,0 +1,28 @@
+{{define "page:policies"}}
+<h1>Policies</h1>
+<div class="panel">
+  <h2>Import YAML</h2>
+  <form method="POST" action="/admin/policies/import">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <textarea name="yaml" rows="8" style="width:100%;font-family:monospace" placeholder="Paste YAML policy here…"></textarea>
+    <p style="margin-top:8px"><button type="submit">Import</button>
+    <a class="btn secondary" href="/admin/policies/export">Export YAML</a></p>
+  </form>
+</div>
+{{range .Policies}}
+<div class="panel">
+  <strong>{{.Name}}</strong> <span class="muted">(id: {{.ID}}, priority: {{.Priority}})</span>
+  <p class="muted">{{.Description}}</p>
+  <table style="margin-top:8px">
+    <tr><th>Rule</th><th>Action</th><th>Conditions</th></tr>
+    {{range .Rules}}
+    <tr>
+      <td>{{.ID}}</td>
+      <td><span class="badge {{.Action}}">{{.Action}}</span></td>
+      <td class="muted">{{range .Conditions}}{{.Field}} {{.Operator}} {{.Value}}; {{end}}</td>
+    </tr>
+    {{end}}
+  </table>
+</div>
+{{end}}
+{{end}}

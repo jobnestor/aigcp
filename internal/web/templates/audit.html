@@ -1,0 +1,30 @@
+{{define "page:audit"}}
+<h1>Audit log</h1>
+<form class="filters" method="GET" action="/admin/audit">
+  <input type="text" name="principal_id" placeholder="Principal ID" value="{{.FPrincipalID}}">
+  <select name="decision">
+    <option value="">Any decision</option>
+    {{range $d := .Decisions}}<option value="{{$d}}" {{if eq $.FDecision $d}}selected{{end}}>{{$d}}</option>{{end}}
+  </select>
+  <input type="date" name="start" value="{{.FStart}}">
+  <input type="date" name="end" value="{{.FEnd}}">
+  <button type="submit">Filter</button>
+</form>
+<p class="muted">{{.Total}} events</p>
+<table>
+  <tr><th>Time</th><th>Principal</th><th>Endpoint</th><th>Model</th><th>Decision</th><th>Detections</th><th>Trace</th></tr>
+  {{range .Events}}
+  <tr>
+    <td class="muted" style="white-space:nowrap">{{.Timestamp.Format "01-02 15:04:05"}}</td>
+    <td class="muted">{{.PrincipalType}}:{{trim .PrincipalID 8}}</td>
+    <td>{{.Endpoint}}</td>
+    <td class="muted">{{.Model}}</td>
+    <td><span class="badge {{.Decision}}">{{.Decision}}</span></td>
+    <td class="muted">{{.DetectionsSummary}}</td>
+    <td class="muted" style="font-family:monospace;font-size:11px">{{trim .TraceID 8}}</td>
+  </tr>
+  {{end}}
+</table>
+{{if gt .Offset 0}}<a class="btn secondary" href="/admin/audit?offset={{sub .Offset .Limit}}">← Prev</a>{{end}}
+{{if lt (add .Offset .Limit) .Total}}<a class="btn secondary" href="/admin/audit?offset={{add .Offset .Limit}}">Next →</a>{{end}}
+{{end}}

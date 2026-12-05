@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3" // SQLite driver
+	_ "modernc.org/sqlite" // pure-Go SQLite driver (no CGO required)
 )
 
 // SQLiteStore implements Store using SQLite.
@@ -17,7 +17,7 @@ type SQLiteStore struct {
 
 // NewSQLiteStore opens a SQLite database and returns a Store implementation.
 func NewSQLiteStore(dsn string) (*SQLiteStore, error) {
-	db, err := sql.Open("sqlite3", dsn+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on")
+	db, err := sql.Open("sqlite", dsn+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on")
 	if err != nil {
 		return nil, fmt.Errorf("opening sqlite: %w", err)
 	}

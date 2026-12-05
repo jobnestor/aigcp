@@ -1,0 +1,11 @@
+{{define "page:dashboard"}}
+<h1>Dashboard</h1>
+<div class="cards">
+  <div class="card"><div class="num">{{.Stats.TotalRequests24h}}</div><div class="lbl">Requests (24h)</div></div>
+  <div class="card"><div class="num">{{.Stats.DenyCount24h}}</div><div class="lbl">Denied (24h)</div></div>
+  <div class="card"><div class="num">{{.Stats.PendingApprovals}}</div><div class="lbl">Pending approvals</div></div>
+  <div class="card"><div class="num">{{.Stats.ActiveAgents}}</div><div class="lbl">Active agents</div></div>
+  <div class="card"><div class="num">{{.Stats.TotalPolicies}}</div><div class="lbl">Policies</div></div>
+  <div class="card"><div class="num">{{.Stats.TotalAuditEvents}}</div><div class="lbl">Audit events</div></div>
+</div>
+{{end}}

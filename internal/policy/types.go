@@ -56,6 +56,7 @@ type EvalContext struct {
 	Model         string
 	Provider      string
 	ToolAction    string
+	Endpoint      string
 	Detections    []detect.Detection
 	Content       string // the raw content being evaluated
 }

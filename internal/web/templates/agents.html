@@ -1,0 +1,36 @@
+{{define "page:agents"}}
+<h1>Agents</h1>
+{{if .NewKey}}<div class="alert">New API key (shown once):<div class="key-display">{{.NewKey}}</div></div>{{end}}
+<div class="panel">
+  <h2>Create agent</h2>
+  <form method="POST" action="/admin/agents/create" style="display:flex;gap:8px;flex-wrap:wrap">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <input type="text" name="name" placeholder="Name" required>
+    <input type="text" name="description" placeholder="Description">
+    <input type="text" name="scopes" placeholder="Scopes (comma-sep, e.g. gateway:use)">
+    <button type="submit">Create</button>
+  </form>
+</div>
+<table>
+  <tr><th>Name</th><th>Description</th><th>Key prefix</th><th>Scopes</th><th>Status</th><th>Actions</th></tr>
+  {{range .Agents}}
+  <tr>
+    <td>{{.Name}}</td>
+    <td class="muted">{{.Description}}</td>
+    <td style="font-family:monospace">{{.KeyPrefix}}…</td>
+    <td class="muted">{{.Scopes}}</td>
+    <td>{{if .Active}}<span class="badge active">active</span>{{else}}<span class="badge revoked">revoked</span>{{end}}</td>
+    <td>
+      <form class="inline" method="POST" action="/admin/agents/rotate">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+        <button class="secondary" type="submit">Rotate</button>
+      </form>
+      {{if .Active}}<form class="inline" method="POST" action="/admin/agents/revoke">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+        <button class="danger" type="submit">Revoke</button>
+      </form>{{end}}
+    </td>
+  </tr>
+  {{end}}
+</table>
+{{end}}

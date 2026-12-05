@@ -151,6 +151,18 @@ func (l *Loader) loadFromDir() ([]Policy, error) {
 			return nil, fmt.Errorf("reading %s: %w", entry.Name(), err)
 		}
 
+		// Try a list of policies first, then a single policy.
+		var list []Policy
+		if err := yaml.Unmarshal(data, &list); err == nil && len(list) > 0 {
+			for i := range list {
+				if list[i].ID == "" {
+					list[i].ID = fmt.Sprintf("%s#%d", entry.Name(), i)
+				}
+				policies = append(policies, list[i])
+			}
+			continue
+		}
+
 		var p Policy
 		if err := yaml.Unmarshal(data, &p); err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", entry.Name(), err)
