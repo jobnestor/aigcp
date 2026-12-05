@@ -56,7 +56,7 @@ func main() {
 
 	// Warn loudly if still on the default password.
 	if cfg.AdminPassword == defaultAdminPassword {
-		slog.Warn("admin password is the default 'changeme' — change it immediately via the admin UI")
+		slog.Warn("admin password is the default 'changeme' - change it immediately via the admin UI")
 	}
 
 	// Build services.
@@ -93,7 +93,7 @@ func main() {
 		w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	// Prometheus metrics (no auth — scrape internally).
+	// Prometheus metrics (no auth - scrape internally).
 	mux.Handle("/metrics", promhttp.Handler())
 
 	// AGP discovery document (no auth).

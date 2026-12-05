@@ -1,4 +1,4 @@
-# Balanced pack — good default for most deployments.
+# Balanced pack - good default for most deployments.
 # Blocks secrets + injection, redacts PII, requires approval for tool execution.
 - id: block-secrets
   name: Block secrets

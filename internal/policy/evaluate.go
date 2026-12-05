@@ -71,7 +71,7 @@ func evalRule(rule Rule, ctx EvalContext) (bool, []string, []string) {
 }
 
 func evalCondition(cond Condition, ctx EvalContext) (bool, string) {
-	// Detection fields need special handling — check across all detections.
+	// Detection fields need special handling - check across all detections.
 	if cond.Field == "detection.type" || cond.Field == "detection.name" {
 		return evalDetectionCondition(cond, ctx)
 	}
@@ -146,7 +146,7 @@ func evalDetectionCondition(cond Condition, ctx EvalContext) (bool, string) {
 			return true, fmt.Sprintf("%s %s %q matched detection %s=%q", cond.Field, cond.Operator, cond.Value, cond.Field, dv)
 		}
 	}
-	return false, fmt.Sprintf("%s %s %q — no matching detection", cond.Field, cond.Operator, cond.Value)
+	return false, fmt.Sprintf("%s %s %q - no matching detection", cond.Field, cond.Operator, cond.Value)
 }
 
 func fieldValue(field string, ctx EvalContext) string {

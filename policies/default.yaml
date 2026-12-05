@@ -1,4 +1,4 @@
-# Default aigcp policies — loaded from POLICIES_DIR on startup.
+# Default aigcp policies - loaded from POLICIES_DIR on startup.
 # Lower priority = evaluated first. First matching rule wins per policy;
 # across policies, deny > require_approval > redact > allow.
 

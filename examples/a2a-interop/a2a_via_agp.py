@@ -55,7 +55,7 @@ def agp_discover():
 
 
 def agp_check(content: str, model: str = "gpt-4o"):
-    """AGP pre-flight: POST /v1/check — is this content allowed out?"""
+    """AGP pre-flight: POST /v1/check - is this content allowed out?"""
     status, headers, body = http_json(
         "POST", f"{AGP_URL}/v1/check",
         body={"model": model, "messages": [{"role": "user", "content": content}]},

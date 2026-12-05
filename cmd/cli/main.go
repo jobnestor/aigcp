@@ -128,7 +128,7 @@ func policyCmd(ctx context.Context, loader *policy.Loader, args []string) {
 			fatal("%v", err)
 		}
 		for _, p := range loader.GetPolicies() {
-			fmt.Printf("[%d] %s — %s (%d rules)\n", p.Priority, p.ID, p.Name, len(p.Rules))
+			fmt.Printf("[%d] %s - %s (%d rules)\n", p.Priority, p.ID, p.Name, len(p.Rules))
 		}
 	case "import":
 		if len(args) < 2 {
@@ -224,7 +224,7 @@ func packCmd(loader *policy.Loader, args []string) {
 		fmt.Println(string(mustReadPack(loader, args[1])))
 	case "apply":
 		if len(args) < 2 {
-			fmt.Println("Usage: aigcp pack apply <name> — imports pack into DB and prints POLICY_PACK hint")
+			fmt.Println("Usage: aigcp pack apply <name> - imports pack into DB and prints POLICY_PACK hint")
 			os.Exit(1)
 		}
 		data := mustReadPack(loader, args[1])
@@ -260,7 +260,7 @@ func mustReadPack(loader *policy.Loader, name string) []byte {
 }
 
 func usage() {
-	fmt.Println(`aigcp CLI — manage the AI gateway control plane
+	fmt.Println(`aigcp CLI - manage the AI gateway control plane
 
 Usage:
   aigcp agent list

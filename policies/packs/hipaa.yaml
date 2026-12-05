@@ -1,4 +1,4 @@
-# HIPAA pack — healthcare focus. Deny PHI, block secrets/injection, approve tools.
+# HIPAA pack - healthcare focus. Deny PHI, block secrets/injection, approve tools.
 - id: block-secrets
   name: Block secrets
   priority: 10

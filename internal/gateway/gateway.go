@@ -65,7 +65,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleApprovalPoll(w, r)
 		return
 	}
-	// Pre-flight policy check: POST /v1/check (AGP) — evaluate without forwarding.
+	// Pre-flight policy check: POST /v1/check (AGP) - evaluate without forwarding.
 	if r.URL.Path == "/v1/check" && r.Method == http.MethodPost {
 		g.handleCheck(w, r)
 		return
@@ -180,7 +180,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.proxyRequest(w, r, forwardBody, principal, model, traceID, detectionsSummary, result.AppliedRules)
 }
 
-// handleCheck implements AGP POST /v1/check — pre-flight policy evaluation
+// handleCheck implements AGP POST /v1/check - pre-flight policy evaluation
 // without forwarding to the upstream.
 func (g *Gateway) handleCheck(w http.ResponseWriter, r *http.Request) {
 	principal := auth.PrincipalFromContext(r.Context())

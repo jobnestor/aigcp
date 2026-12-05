@@ -65,7 +65,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux, authMW *auth.Middleware) {
 	mux.HandleFunc("POST /admin/login", s.handleLogin)
 	mux.HandleFunc("POST /admin/logout", s.handleLogout)
 
-	// Protected admin pages — wrap each route with RequireAdmin.
+	// Protected admin pages - wrap each route with RequireAdmin.
 	protect := func(pattern string, h http.HandlerFunc) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			authMW.RequireAdmin(h).ServeHTTP(w, r)

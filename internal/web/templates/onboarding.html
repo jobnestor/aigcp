@@ -14,7 +14,7 @@ and logs everything. Complete the steps below to go from zero to enforced.</p>
   <h2>2. Pick a policy pack</h2>
   <p>{{.PolicyCount}} policies currently loaded.</p>
   {{if .Packs}}<p class="muted">Available packs: {{range $i, $p := .Packs}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}
-  — set <code>POLICY_PACK=name</code> and restart to switch.</p>{{end}}
+  - set <code>POLICY_PACK=name</code> and restart to switch.</p>{{end}}
   <p><a class="btn secondary" href="/admin/policies">Manage policies</a></p>
 </div>
 
@@ -37,7 +37,7 @@ and logs everything. Complete the steps below to go from zero to enforced.</p>
 <div class="panel">
   <h2>5. Watch it work</h2>
   {{if gt .TotalRequests 0}}<p>✅ {{.TotalRequests}} requests logged.</p>{{else}}
-  <p>⬜ No requests yet — send one with the curl above, then check the audit log.</p>{{end}}
+  <p>⬜ No requests yet - send one with the curl above, then check the audit log.</p>{{end}}
   <p><a class="btn secondary" href="/admin/audit">Open audit log</a>
   <a class="btn secondary" href="/metrics">Metrics</a></p>
 </div>

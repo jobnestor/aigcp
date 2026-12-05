@@ -1,4 +1,4 @@
-# Finance pack — block secrets/injection, redact PII, approve all writes.
+# Finance pack - block secrets/injection, redact PII, approve all writes.
 - id: block-secrets
   name: Block secrets and keys
   priority: 10

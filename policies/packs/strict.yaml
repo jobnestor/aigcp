@@ -1,4 +1,4 @@
-# Strict pack — maximum enforcement. Deny on any detection, approve all writes.
+# Strict pack - maximum enforcement. Deny on any detection, approve all writes.
 - id: block-secrets
   name: Block secrets
   priority: 10

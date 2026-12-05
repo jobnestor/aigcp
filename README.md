@@ -83,7 +83,7 @@ All via environment variables (see `.env.example`):
 | `LISTEN_ADDR` | `:8080` | Server listen address |
 | `DATABASE_URL` | `aigcp.db` | SQLite database path |
 | `UPSTREAM_BASE_URL` | `https://api.openai.com` | LLM provider base URL |
-| `UPSTREAM_API_KEY` | — | API key for upstream provider |
+| `UPSTREAM_API_KEY` | (none) | API key for upstream provider |
 | `LOG_MODE` | `metadata` | `metadata` (hash only) or `full` (store prompts) |
 | `ADMIN_USERNAME` | `admin` | Bootstrap admin username |
 | `ADMIN_PASSWORD` | `changeme` | Bootstrap admin password |

@@ -1,4 +1,4 @@
-# Permissive pack — redact secrets/PII but allow everything else.
+# Permissive pack - redact secrets/PII but allow everything else.
 # Good for internal tools where availability matters more than lockdown.
 - id: redact-secrets
   name: Redact secrets

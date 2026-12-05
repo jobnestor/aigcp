@@ -1,4 +1,4 @@
-# GDPR pack — EU data protection focus.
+# GDPR pack - EU data protection focus.
 # Deny on PII (don't even let it reach the model), block secrets/injection,
 # log full audit trail is recommended (LOG_MODE=full), approval for tools.
 - id: block-secrets
