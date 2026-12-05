@@ -65,9 +65,10 @@ docker run -d \
 
 ```bash
 UPSTREAM_ROUTES="claude=https://api.anthropic.com,gpt=https://api.openai.com,mistral=https://api.mistral.ai"
+UPSTREAM_KEYS="claude=sk-ant-...,gpt=sk-...,mistral=..."
 ```
 
-A request with `"model": "claude-3-5-sonnet"` goes to Anthropic; `"gpt-4o"`
-goes to OpenAI. Anything unmatched falls back to `UPSTREAM_BASE_URL`.
-Each upstream uses the same `UPSTREAM_API_KEY` — for different keys per
-provider, run one aigcp instance per provider or extend the config.
+A request with `"model": "claude-3-5-sonnet"` goes to Anthropic with the
+`claude` key; `"gpt-4o"` goes to OpenAI with the `gpt` key. Anything
+unmatched falls back to `UPSTREAM_BASE_URL` + `UPSTREAM_API_KEY`.
+Longest prefix wins, so `gpt-4o` can have its own route distinct from `gpt`.

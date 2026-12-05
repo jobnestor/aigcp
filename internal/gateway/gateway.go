@@ -25,7 +25,7 @@ import (
 type Gateway struct {
 	defaultUpstream string
 	routeFunc       func(model string) string // returns upstream base URL for a model
-	upstreamAPIKey  string
+	keyFunc         func(model string) string // returns API key for a model
 	httpClient      *http.Client
 	detector        *detect.Registry
 	policyLoader    *policy.Loader
@@ -35,15 +35,19 @@ type Gateway struct {
 }
 
 // New creates a new Gateway. routeFunc maps a model name to an upstream base
-// URL (nil = always use defaultUpstream).
-func New(defaultUpstream, upstreamAPIKey string, routeFunc func(string) string, det *detect.Registry, pl *policy.Loader, ap *approval.Service, au *audit.Recorder, logFull bool) *Gateway {
+// URL; keyFunc maps a model name to the API key for that upstream.
+// Nil funcs fall back to the single upstream/key.
+func New(defaultUpstream, defaultAPIKey string, routeFunc, keyFunc func(string) string, det *detect.Registry, pl *policy.Loader, ap *approval.Service, au *audit.Recorder, logFull bool) *Gateway {
 	if routeFunc == nil {
 		routeFunc = func(string) string { return defaultUpstream }
+	}
+	if keyFunc == nil {
+		keyFunc = func(string) string { return defaultAPIKey }
 	}
 	return &Gateway{
 		defaultUpstream: strings.TrimRight(defaultUpstream, "/"),
 		routeFunc:       routeFunc,
-		upstreamAPIKey:  upstreamAPIKey,
+		keyFunc:         keyFunc,
 		httpClient:      &http.Client{Timeout: 120 * time.Second},
 		detector:        det,
 		policyLoader:    pl,
@@ -252,7 +256,7 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+g.upstreamAPIKey)
+	req.Header.Set("Authorization", "Bearer "+g.keyFunc(model))
 	// Forward select headers.
 	for _, h := range []string{"Accept", "User-Agent"} {
 		if v := r.Header.Get(h); v != "" {

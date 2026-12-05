@@ -86,10 +86,14 @@ func NewRegistry() *Registry {
 	for _, d := range DefaultSecretDetectors() {
 		r.detectors = append(r.detectors, d)
 	}
+	// Register entropy-based secret detector.
+	r.detectors = append(r.detectors, NewEntropyDetector())
 	// Register PII detectors.
 	for _, d := range DefaultPIIDetectors() {
 		r.detectors = append(r.detectors, d)
 	}
+	// Register prompt-injection detector.
+	r.detectors = append(r.detectors, NewInjectionDetector())
 	return r
 }
 

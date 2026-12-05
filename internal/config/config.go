@@ -27,6 +27,10 @@ type Config struct {
 	// Format: "prefix1=url1,prefix2=url2". Falls back to UpstreamBaseURL.
 	UpstreamRoutes map[string]string
 
+	// UpstreamKeys maps model-name prefixes to per-provider API keys.
+	// Falls back to UpstreamAPIKey when no prefix-specific key is set.
+	UpstreamKeys map[string]string
+
 	// LogMode controls prompt/response logging: "metadata" or "full".
 	LogMode string
 
@@ -57,6 +61,7 @@ func Load() (*Config, error) {
 		UpstreamBaseURL:    envOrDefault("UPSTREAM_BASE_URL", "https://api.openai.com"),
 		UpstreamAPIKey:     os.Getenv("UPSTREAM_API_KEY"),
 		UpstreamRoutes:     parseUpstreamRoutes(os.Getenv("UPSTREAM_ROUTES")),
+		UpstreamKeys:       parseUpstreamKeys(os.Getenv("UPSTREAM_KEYS")),
 		LogMode:            envOrDefault("LOG_MODE", "metadata"),
 		AdminUsername:      envOrDefault("ADMIN_USERNAME", "admin"),
 		AdminPassword:      os.Getenv("ADMIN_PASSWORD"),
@@ -119,13 +124,51 @@ func parseUpstreamRoutes(s string) map[string]string {
 // RouteForModel returns the upstream base URL for a given model name,
 // matching the longest registered prefix. Falls back to the default.
 func (c *Config) RouteForModel(model string) string {
+	prefix, url := c.matchRoute(model)
+	_ = prefix
+	return url
+}
+
+// KeyForModel returns the API key for the upstream serving the given model.
+// Prefers a prefix-specific key from UpstreamKeys, falls back to UpstreamAPIKey.
+func (c *Config) KeyForModel(model string) string {
+	prefix, _ := c.matchRoute(model)
+	if key, ok := c.UpstreamKeys[prefix]; ok && key != "" {
+		return key
+	}
+	return c.UpstreamAPIKey
+}
+
+// matchRoute returns the longest matching prefix and its URL.
+func (c *Config) matchRoute(model string) (string, string) {
 	bestLen := -1
+	bestPrefix := ""
 	bestURL := c.UpstreamBaseURL
 	for prefix, url := range c.UpstreamRoutes {
 		if len(prefix) > bestLen && strings.HasPrefix(model, prefix) {
 			bestLen = len(prefix)
+			bestPrefix = prefix
 			bestURL = url
 		}
 	}
-	return bestURL
+	return bestPrefix, bestURL
+}
+
+// parseUpstreamKeys parses "prefix1=key1,prefix2=key2" into a map.
+func parseUpstreamKeys(s string) map[string]string {
+	keys := make(map[string]string)
+	if s == "" {
+		return keys
+	}
+	for _, pair := range strings.Split(s, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		kv := strings.SplitN(pair, "=", 2)
+		if len(kv) == 2 {
+			keys[strings.TrimSpace(kv[0])] = strings.TrimSpace(kv[1])
+		}
+	}
+	return keys
 }

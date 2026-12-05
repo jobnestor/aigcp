@@ -70,7 +70,7 @@ func main() {
 	authMW := auth.NewMiddleware(agentService, sessionMgr)
 	approvalSvc := approval.NewService(store)
 	auditRec := audit.NewRecorder(store)
-	gw := gateway.New(cfg.UpstreamBaseURL, cfg.UpstreamAPIKey, cfg.RouteForModel, detector, policyLoader, approvalSvc, auditRec, cfg.LogMode == "full")
+	gw := gateway.New(cfg.UpstreamBaseURL, cfg.UpstreamAPIKey, cfg.RouteForModel, cfg.KeyForModel, detector, policyLoader, approvalSvc, auditRec, cfg.LogMode == "full")
 	webSrv, err := web.NewServer(store, agentService, sessionMgr, policyLoader, approvalSvc)
 	if err != nil {
 		slog.Error("web server error", "error", err)

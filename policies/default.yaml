@@ -4,7 +4,7 @@
 
 - id: block-secrets
   name: Block requests containing API keys or secrets
-  description: Deny any request whose content matches a known secret pattern.
+  description: Deny any request whose content matches a known secret pattern or high-entropy token.
   priority: 10
   rules:
     - id: no-secrets-in-prompt
@@ -12,6 +12,18 @@
         - field: detection.type
           operator: eq
           value: secret
+      action: deny
+
+- id: block-injection
+  name: Block prompt-injection attempts
+  description: Deny requests containing known prompt-injection patterns.
+  priority: 15
+  rules:
+    - id: no-injection
+      conditions:
+        - field: detection.type
+          operator: eq
+          value: injection
       action: deny
 
 - id: redact-pii
