@@ -19,6 +19,7 @@ import (
 	"github.com/jobnestor/aigcp/internal/approval"
 	"github.com/jobnestor/aigcp/internal/audit"
 	"github.com/jobnestor/aigcp/internal/auth"
+	"github.com/jobnestor/aigcp/internal/canary"
 	"github.com/jobnestor/aigcp/internal/config"
 	"github.com/jobnestor/aigcp/internal/database"
 	"github.com/jobnestor/aigcp/internal/detect"
@@ -95,7 +96,7 @@ func main() {
 	authMW := auth.NewMiddleware(agentService, sessionMgr)
 	approvalSvc := approval.NewService(store)
 	auditRec := audit.NewRecorder(store)
-	gw := gateway.New(cfg.UpstreamBaseURL, cfg.UpstreamAPIKey, cfg.RouteForModel, cfg.KeyForModel, detector, policyLoader, approvalSvc, auditRec, cfg.LogMode == "full")
+	gw := gateway.New(cfg.UpstreamBaseURL, cfg.UpstreamAPIKey, cfg.RouteForModel, cfg.KeyForModel, detector, policyLoader, approvalSvc, auditRec, canary.NewService(store), cfg.LogMode == "full")
 	webSrv, err := web.NewServer(store, agentService, sessionMgr, policyLoader, approvalSvc)
 	if err != nil {
 		slog.Error("web server error", "error", err)

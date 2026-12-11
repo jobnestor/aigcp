@@ -9,6 +9,7 @@ type DetectionType string
 const (
 	TypeSecret DetectionType = "secret"
 	TypePII    DetectionType = "pii"
+	TypeCanary DetectionType = "canary"
 )
 
 // Detection represents a single detected entity in text.
@@ -51,27 +52,47 @@ func (d *RegexDetector) Type() DetectionType  { return d.dtype }
 
 func (d *RegexDetector) Detect(text string) []Detection {
 	var results []Detection
-	seen := make(map[string]bool)
+	seen := make(map[[2]int]bool) // patterns of one detector can match the same span
 
 	for _, re := range d.patterns {
-		matches := re.FindAllStringIndex(text, -1)
-		for _, m := range matches {
-			value := text[m[0]:m[1]]
-			key := d.name + ":" + value
-			if seen[key] {
+		for _, m := range matchSpans(re, text) {
+			if seen[m] {
 				continue
 			}
-			seen[key] = true
+			seen[m] = true
 			results = append(results, Detection{
 				Type:  d.dtype,
 				Name:  d.name,
-				Value: value,
+				Value: text[m[0]:m[1]],
 				Start: m[0],
 				End:   m[1],
 			})
 		}
 	}
 	return results
+}
+
+// matchSpans returns the span of every match. If the pattern has a capture
+// group, the span is the group: the rest of the match is only context.
+func matchSpans(re *regexp.Regexp, text string) [][2]int {
+	var spans [][2]int
+	if re.NumSubexp() == 0 {
+		for _, m := range re.FindAllStringIndex(text, -1) {
+			spans = append(spans, [2]int{m[0], m[1]})
+		}
+		return spans
+	}
+	// Resume right after the group, so a separator shared by two adjacent
+	// values can serve as context for both.
+	for pos := 0; pos < len(text); {
+		m := re.FindStringSubmatchIndex(text[pos:])
+		if m == nil || m[3] <= 0 {
+			break
+		}
+		spans = append(spans, [2]int{pos + m[2], pos + m[3]})
+		pos += m[3]
+	}
+	return spans
 }
 
 // Registry holds all registered detectors and runs them.

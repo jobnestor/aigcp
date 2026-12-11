@@ -12,13 +12,14 @@
 </form>
 <p class="muted">{{.Total}} events</p>
 <table>
-  <tr><th>Time</th><th>Principal</th><th>Endpoint</th><th>Model</th><th>Decision</th><th>Detections</th><th>Trace</th></tr>
+  <tr><th>Time</th><th>Principal</th><th>Endpoint</th><th>Model</th><th>Sent to</th><th>Decision</th><th>Detections</th><th>Trace</th></tr>
   {{range .Events}}
   <tr>
     <td class="muted" style="white-space:nowrap">{{.Timestamp.Format "01-02 15:04:05"}}</td>
     <td class="muted">{{.PrincipalType}}:{{trim .PrincipalID 8}}</td>
     <td>{{.Endpoint}}</td>
     <td class="muted">{{.Model}}</td>
+    <td class="muted">{{.Upstream}}</td>
     <td><span class="badge {{.Decision}}">{{.Decision}}</span></td>
     <td class="muted">{{.DetectionsSummary}}</td>
     <td class="muted" style="font-family:monospace;font-size:11px">{{trim .TraceID 8}}</td>

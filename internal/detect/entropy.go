@@ -31,13 +31,11 @@ func (d *EntropyDetector) Type() DetectionType { return TypeSecret }
 // Detect scans text for high-entropy tokens.
 func (d *EntropyDetector) Detect(text string) []Detection {
 	var results []Detection
-	seen := make(map[string]bool)
 	for _, m := range tokenCandidateRe.FindAllStringIndex(text, -1) {
 		tok := text[m[0]:m[1]]
-		if len(tok) < minEntropyTokenLen || seen[tok] {
+		if len(tok) < minEntropyTokenLen {
 			continue
 		}
-		seen[tok] = true
 		// Skip pure lowercase words (likely prose, not secrets).
 		if !strings.ContainsAny(tok, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-") {
 			continue

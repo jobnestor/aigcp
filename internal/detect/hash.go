@@ -73,13 +73,14 @@ func (d *HashDetector) Detect(text string) []Detection {
 		return nil
 	}
 	var results []Detection
-	seen := make(map[string]bool)
+	seen := make(map[[2]int]bool)
 
 	check := func(seg string, start, end int) {
-		if len(seg) < minHashTokenLen || seen[seg] {
+		span := [2]int{start, end}
+		if len(seg) < minHashTokenLen || seen[span] {
 			return
 		}
-		seen[seg] = true
+		seen[span] = true
 		if d.hashes[HashString(seg)] {
 			results = append(results, Detection{
 				Type:  TypeSecret,

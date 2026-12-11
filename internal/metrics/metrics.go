@@ -26,6 +26,12 @@ var (
 		Help:      "Approval requests by status.",
 	}, []string{"status"})
 
+	CanaryHitsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "aigcp",
+		Name:      "canary_hits_total",
+		Help:      "Planted decoy credentials seen in traffic. Alert on any increase.",
+	}, []string{"planted_for", "seen_in"})
+
 	UpstreamErrorsTotal = promauto.NewCounter(prometheus.CounterOpts{
 		Namespace: "aigcp",
 		Name:      "upstream_errors_total",
@@ -47,6 +53,11 @@ func RecordRequest(decision, endpoint string) {
 // RecordDetection increments detection counters.
 func RecordDetection(dtype, name string) {
 	DetectionsTotal.WithLabelValues(dtype, name).Inc()
+}
+
+// RecordCanaryHit increments the canary counter.
+func RecordCanaryHit(plantedFor, seenIn string) {
+	CanaryHitsTotal.WithLabelValues(plantedFor, seenIn).Inc()
 }
 
 // RecordApproval increments the approval counter.

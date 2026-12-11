@@ -58,17 +58,11 @@ func (d *VoiceDetector) Type() DetectionType { return TypeVoice }
 // Detect scans text for banned phrases.
 func (d *VoiceDetector) Detect(text string) []Detection {
 	var results []Detection
-	seen := make(map[string]bool)
 	for i, re := range d.regexes {
 		for _, m := range re.FindAllStringIndex(text, -1) {
-			key := d.phrases[i]
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
 			results = append(results, Detection{
 				Type:  TypeVoice,
-				Name:  "ai_voice:" + key,
+				Name:  "ai_voice:" + d.phrases[i],
 				Value: text[m[0]:m[1]],
 				Start: m[0],
 				End:   m[1],

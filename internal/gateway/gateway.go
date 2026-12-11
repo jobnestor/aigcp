@@ -4,17 +4,20 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jobnestor/aigcp/internal/approval"
 	"github.com/jobnestor/aigcp/internal/audit"
 	"github.com/jobnestor/aigcp/internal/auth"
+	"github.com/jobnestor/aigcp/internal/canary"
 	"github.com/jobnestor/aigcp/internal/database"
 	"github.com/jobnestor/aigcp/internal/detect"
 	"github.com/jobnestor/aigcp/internal/metrics"
@@ -31,13 +34,14 @@ type Gateway struct {
 	policyLoader    *policy.Loader
 	approvals       *approval.Service
 	audit           *audit.Recorder
+	canaries        *canary.Service
 	logFull         bool
 }
 
 // New creates a new Gateway. routeFunc maps a model name to an upstream base
 // URL; keyFunc maps a model name to the API key for that upstream.
 // Nil funcs fall back to the single upstream/key.
-func New(defaultUpstream, defaultAPIKey string, routeFunc, keyFunc func(string) string, det *detect.Registry, pl *policy.Loader, ap *approval.Service, au *audit.Recorder, logFull bool) *Gateway {
+func New(defaultUpstream, defaultAPIKey string, routeFunc, keyFunc func(string) string, det *detect.Registry, pl *policy.Loader, ap *approval.Service, au *audit.Recorder, ca *canary.Service, logFull bool) *Gateway {
 	if routeFunc == nil {
 		routeFunc = func(string) string { return defaultUpstream }
 	}
@@ -53,6 +57,7 @@ func New(defaultUpstream, defaultAPIKey string, routeFunc, keyFunc func(string) 
 		policyLoader:    pl,
 		approvals:       ap,
 		audit:           au,
+		canaries:        ca,
 		logFull:         logFull,
 	}
 }
@@ -108,6 +113,15 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Content:       content,
 	}
 	result := g.policyLoader.Evaluate(evalCtx)
+	canaries := g.findCanaries(r.Context(), content, principal, "request")
+	if len(canaries) > 0 {
+		denyForCanary(result)
+	}
+
+	upstream := ""
+	if result.Decision == policy.ActionAllow || result.Decision == policy.ActionRedact {
+		upstream = hostOf(g.routeFunc(model))
+	}
 
 	// Log the audit event for the request decision.
 	event, _ := g.audit.Record(r.Context(), audit.RecordInput{
@@ -117,10 +131,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Method:            r.Method,
 		Model:             model,
 		Decision:          string(result.Decision),
-		DetectionsSummary: detectionsSummary,
+		DetectionsSummary: auditSummary(detections, canaries),
 		PolicyTrace:       result.AppliedRules,
 		Content:           content,
 		LogFull:           g.logFull,
+		Upstream:          upstream,
 	})
 	traceID := ""
 	if event != nil {
@@ -170,9 +185,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Redact if needed.
 	forwardBody := body
 	if result.ShouldRedact && len(detections) > 0 {
-		redacted := detect.Redact(content, detections)
-		// Replace the content in the original JSON body.
-		forwardBody = replaceContent(body, redacted)
+		forwardBody = redactBody(body, detections)
 		slog.Info("content redacted", "principal", principal.Name, "detections", detectionsSummary)
 	}
 
@@ -212,6 +225,10 @@ func (g *Gateway) handleCheck(w http.ResponseWriter, r *http.Request) {
 		Detections:    detections,
 		Content:       content,
 	})
+	canaries := g.findCanaries(r.Context(), content, principal, "check")
+	if len(canaries) > 0 {
+		denyForCanary(result)
+	}
 	metrics.RecordRequest(string(result.Decision)+"_check", "/v1/check")
 
 	// Audit the check too.
@@ -222,7 +239,7 @@ func (g *Gateway) handleCheck(w http.ResponseWriter, r *http.Request) {
 		Method:            r.Method,
 		Model:             model,
 		Decision:          string(result.Decision) + " (check)",
-		DetectionsSummary: detect.SummarizeDetections(detections),
+		DetectionsSummary: auditSummary(detections, canaries),
 		PolicyTrace:       result.AppliedRules,
 		Content:           content,
 		LogFull:           g.logFull,
@@ -310,6 +327,7 @@ func (g *Gateway) replayApproved(w http.ResponseWriter, r *http.Request, apReq *
 		Decision:      "allow (approved)",
 		Content:       extractContent(body),
 		LogFull:       g.logFull,
+		Upstream:      hostOf(g.routeFunc(model)),
 	})
 	traceID := ""
 	if event != nil {
@@ -361,7 +379,7 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 		w.Header().Set("X-Aigcp-Decision", "allow")
 		w.Header().Set("X-Aigcp-Trace", traceID)
 		w.WriteHeader(resp.StatusCode)
-		g.streamResponse(w, r, resp.Body, traceID, principal.Name)
+		g.streamResponse(w, r, resp.Body, traceID, principal)
 		return
 	}
 
@@ -391,7 +409,15 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 		Detections:    respDetections,
 		Content:       respContent,
 	})
+	respCanaries := g.findCanaries(r.Context(), respContent, principal, "response")
+	if len(respCanaries) > 0 {
+		denyForCanary(respResult)
+	}
 	metrics.RecordRequest(string(respResult.Decision)+"_response", "/response")
+
+	if traceID != "" {
+		g.audit.RecordResponse(r.Context(), traceID, respContent, auditSummary(respDetections, respCanaries), g.logFull)
+	}
 
 	// Now headers can be set knowing the final body.
 	for k, vals := range resp.Header {
@@ -420,8 +446,7 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 			slog.Warn("detections in upstream response", "principal", principal.Name,
 				"summary", detect.SummarizeDetections(respDetections))
 			if respResult.ShouldRedact {
-				redacted := detect.Redact(respContent, respDetections)
-				respBody = replaceContent(respBody, redacted)
+				respBody = redactBody(respBody, respDetections)
 			}
 		}
 	}
@@ -430,15 +455,12 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	w.Header().Del("Content-Length")
 	w.WriteHeader(resp.StatusCode)
 
-	if traceID != "" {
-		g.audit.RecordResponse(r.Context(), traceID, respContent, g.logFull)
-	}
 	w.Write(respBody)
 }
 
 // streamResponse pipes an SSE (or any streaming) response through to the
 // client while accumulating the content for post-hoc audit logging.
-func (g *Gateway) streamResponse(w http.ResponseWriter, r *http.Request, body io.Reader, traceID, principalName string) {
+func (g *Gateway) streamResponse(w http.ResponseWriter, r *http.Request, body io.Reader, traceID string, principal *auth.Principal) {
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 4096)
 	var accumulated strings.Builder
@@ -465,59 +487,58 @@ func (g *Gateway) streamResponse(w http.ResponseWriter, r *http.Request, body io
 	content := extractContent([]byte(accumulated.String()))
 	detections := g.detector.DetectAll(content)
 	if len(detections) > 0 {
-		slog.Warn("detections in streamed response", "principal", principalName,
+		slog.Warn("detections in streamed response", "principal", principal.Name,
 			"summary", detect.SummarizeDetections(detections))
 	}
+	// Already sent to the client, so a canary here can only raise the alarm.
+	canaries := g.findCanaries(r.Context(), content, principal, "response")
 	if traceID != "" {
-		g.audit.RecordResponse(r.Context(), traceID, content, g.logFull)
+		g.audit.RecordResponse(r.Context(), traceID, content, auditSummary(detections, canaries), g.logFull)
 	}
 }
 
-// extractContent pulls the text content out of an OpenAI-style chat completion
-// request or response body.
-func extractContent(body []byte) string {
-	var parsed map[string]interface{}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return string(body)
+// findCanaries looks for planted credentials in text and raises the alarm for
+// each one. Results go to operators only (log, metrics, audit), never to the
+// agent, which must not learn that a credential is a decoy.
+func (g *Gateway) findCanaries(ctx context.Context, text string, principal *auth.Principal, seenIn string) []detect.Detection {
+	hits, err := g.canaries.Match(ctx, text)
+	if err != nil {
+		slog.Error("canary check failed", "error", err)
+		return nil
 	}
-
-	var sb strings.Builder
-
-	// Request: messages[].content
-	if msgs, ok := parsed["messages"].([]interface{}); ok {
-		for _, m := range msgs {
-			if msg, ok := m.(map[string]interface{}); ok {
-				if c, ok := msg["content"].(string); ok {
-					sb.WriteString(c)
-					sb.WriteString("\n")
-				}
-			}
-		}
+	var found []detect.Detection
+	for _, c := range hits {
+		slog.Error("CANARY TRIPPED", "planted_for", c.AgentName, "planted_at", c.Label,
+			"seen_in", seenIn, "principal", principal.Name, "principal_id", principal.ID)
+		metrics.RecordCanaryHit(c.AgentName, seenIn)
+		found = append(found, detect.Detection{Type: detect.TypeCanary, Name: c.AgentName + "@" + c.Label})
 	}
+	return found
+}
 
-	// Response: choices[].message.content
-	if choices, ok := parsed["choices"].([]interface{}); ok {
-		for _, ch := range choices {
-			if choice, ok := ch.(map[string]interface{}); ok {
-				if msg, ok := choice["message"].(map[string]interface{}); ok {
-					if c, ok := msg["content"].(string); ok {
-						sb.WriteString(c)
-						sb.WriteString("\n")
-					}
-				}
-			}
-		}
+// denyForCanary blocks regardless of policy. If policy already denied, the
+// result is left alone so it looks like any other blocked secret.
+func denyForCanary(result *policy.EvaluationResult) {
+	if result.Decision == policy.ActionDeny {
+		return
 	}
+	result.Decision = policy.ActionDeny
+	result.AppliedRules = append(result.AppliedRules, policy.AppliedRule{
+		RuleID: "blocked-credential", PolicyID: "builtin", Decision: policy.ActionDeny,
+	})
+}
 
-	// Fallback: prompt field (completions API).
-	if p, ok := parsed["prompt"].(string); ok {
-		sb.WriteString(p)
-	}
+func auditSummary(detections, canaries []detect.Detection) string {
+	return detect.SummarizeDetections(append(canaries, detections...))
+}
 
-	if sb.Len() == 0 {
-		return string(body)
+// hostOf returns only the host, since upstream URLs can carry credentials.
+func hostOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
 	}
-	return sb.String()
+	return u.Host
 }
 
 // extractModel pulls the model name from the request body.
@@ -530,50 +551,6 @@ func extractModel(body []byte) string {
 		return m
 	}
 	return ""
-}
-
-// replaceContent replaces the string content fields in a JSON body with new text.
-// This is a simple approach: re-marshal with replaced content fields.
-func replaceContent(body []byte, newContent string) []byte {
-	var parsed map[string]interface{}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return []byte(newContent)
-	}
-
-	// Replace messages[].content (request shape).
-	if msgs, ok := parsed["messages"].([]interface{}); ok {
-		for i, m := range msgs {
-			if msg, ok := m.(map[string]interface{}); ok {
-				if _, isStr := msg["content"].(string); isStr {
-					msg["content"] = newContent
-					msgs[i] = msg
-				}
-			}
-		}
-		parsed["messages"] = msgs
-	}
-
-	// Replace choices[].message.content (response shape).
-	if choices, ok := parsed["choices"].([]interface{}); ok {
-		for i, c := range choices {
-			if choice, ok := c.(map[string]interface{}); ok {
-				if msg, ok := choice["message"].(map[string]interface{}); ok {
-					if _, isStr := msg["content"].(string); isStr {
-						msg["content"] = newContent
-						choice["message"] = msg
-						choices[i] = choice
-					}
-				}
-			}
-		}
-		parsed["choices"] = choices
-	}
-
-	out, err := json.Marshal(parsed)
-	if err != nil {
-		return body
-	}
-	return out
 }
 
 func firstRuleID(rules []policy.AppliedRule) string {

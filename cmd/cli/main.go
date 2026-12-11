@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/jobnestor/aigcp/internal/auth"
+	"github.com/jobnestor/aigcp/internal/canary"
 	"github.com/jobnestor/aigcp/internal/database"
 	"github.com/jobnestor/aigcp/internal/detect"
 	"github.com/jobnestor/aigcp/internal/policy"
@@ -54,6 +55,8 @@ func main() {
 		packCmd(polLoader, os.Args[2:])
 	case "secret":
 		secretCmd(os.Args[2:])
+	case "canary":
+		canaryCmd(ctx, canary.NewService(store), agentSvc, os.Args[2:])
 	case "voice":
 		voiceCmd(os.Args[2:])
 	case "admin":
@@ -328,6 +331,52 @@ func secretCmd(args []string) {
 	}
 }
 
+// canaryCmd creates decoy credentials to plant where an agent should not look.
+func canaryCmd(ctx context.Context, svc *canary.Service, agents *auth.AgentService, args []string) {
+	if len(args) == 0 {
+		fmt.Println("Usage: aigcp canary <create|list> [args]")
+		os.Exit(1)
+	}
+	switch args[0] {
+	case "create":
+		if len(args) < 3 {
+			fmt.Println("Usage: aigcp canary create <agent name or id> <where you will plant it>")
+			os.Exit(1)
+		}
+		all, err := agents.ListAgents(ctx)
+		if err != nil {
+			fatal("%v", err)
+		}
+		var matches []database.Agent
+		for _, a := range all {
+			if a.Active && (a.ID == args[1] || a.Name == args[1]) {
+				matches = append(matches, a)
+			}
+		}
+		if len(matches) != 1 {
+			fatal("%d active agents match %q, need exactly one (use the full id if names repeat)", len(matches), args[1])
+		}
+		p, err := svc.Create(ctx, matches[0].ID, matches[0].Name, args[2])
+		if err != nil {
+			fatal("%v", err)
+		}
+		// Instructions go to stderr so stdout can be appended to a file as is.
+		fmt.Fprintf(os.Stderr, "Canary for %s. Plant these lines at %s (shown once):\n", matches[0].Name, args[2])
+		fmt.Printf("AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n", p.KeyID, p.Secret)
+	case "list":
+		all, err := svc.List(ctx)
+		if err != nil {
+			fatal("%v", err)
+		}
+		for _, c := range all {
+			fmt.Printf("  %s  %-20s  %s\n", c.CreatedAt.Format("2006-01-02"), c.AgentName, c.Label)
+		}
+	default:
+		fmt.Println("Unknown canary subcommand:", args[0])
+		os.Exit(1)
+	}
+}
+
 // readPassword reads a line from stdin without echo (falls back to plain read).
 func readPassword() (string, error) {
 	// Simple portable read: read a line from stdin.
@@ -401,6 +450,8 @@ Usage:
   aigcp secret hash              print sha256 of a secret (reads stdin, never stored)
   aigcp secret add <sha256>      add a hash to the blocklist file
   aigcp secret list              list hashes (prefixes only)
+  aigcp canary create <agent> <where>  make a decoy AWS key to plant there
+  aigcp canary list              list canaries (values are never stored)
   aigcp voice sync [source]      sync banned-phrases list (default: deploy_jobster)
   aigcp admin create <username> <password>
 

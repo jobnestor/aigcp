@@ -318,14 +318,14 @@ func (s *SQLiteStore) InsertAuditEvent(ctx context.Context, event *AuditEvent) e
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO audit_events (id, trace_id, timestamp, principal_type, principal_id,
 		 endpoint, method, model, decision, detections_summary, policy_trace,
-		 prompt_hash, prompt_text, response_hash, response_text, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 prompt_hash, prompt_text, response_hash, response_text, upstream, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		event.ID, event.TraceID, event.Timestamp.UTC().Format(time.RFC3339),
 		event.PrincipalType, event.PrincipalID,
 		event.Endpoint, event.Method, event.Model, event.Decision,
 		event.DetectionsSummary, event.PolicyTrace,
 		event.PromptHash, event.PromptText,
-		event.ResponseHash, event.ResponseText,
+		event.ResponseHash, event.ResponseText, event.Upstream,
 		event.CreatedAt.UTC().Format(time.RFC3339))
 	return err
 }
@@ -336,12 +336,12 @@ func (s *SQLiteStore) GetAuditEvent(ctx context.Context, id string) (*AuditEvent
 	err := s.db.QueryRowContext(ctx,
 		`SELECT id, trace_id, timestamp, principal_type, principal_id, endpoint, method,
 		 model, decision, detections_summary, policy_trace, prompt_hash, prompt_text,
-		 response_hash, response_text, created_at
+		 response_hash, response_text, upstream, created_at
 		 FROM audit_events WHERE id = ?`, id).Scan(
 		&e.ID, &e.TraceID, &timestamp, &e.PrincipalType, &e.PrincipalID,
 		&e.Endpoint, &e.Method, &e.Model, &e.Decision, &e.DetectionsSummary,
 		&e.PolicyTrace, &e.PromptHash, &e.PromptText,
-		&e.ResponseHash, &e.ResponseText, &createdAt)
+		&e.ResponseHash, &e.ResponseText, &e.Upstream, &createdAt)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +400,7 @@ func (s *SQLiteStore) SearchAuditEvents(ctx context.Context, params AuditSearchP
 	query := fmt.Sprintf(
 		`SELECT id, trace_id, timestamp, principal_type, principal_id, endpoint, method,
 		 model, decision, detections_summary, policy_trace, prompt_hash, prompt_text,
-		 response_hash, response_text, created_at
+		 response_hash, response_text, upstream, created_at
 		 FROM audit_events WHERE %s ORDER BY timestamp DESC LIMIT ? OFFSET ?`,
 		whereClause)
 	args = append(args, limit, params.Offset)
@@ -418,7 +418,7 @@ func (s *SQLiteStore) SearchAuditEvents(ctx context.Context, params AuditSearchP
 		if err := rows.Scan(&e.ID, &e.TraceID, &timestamp, &e.PrincipalType,
 			&e.PrincipalID, &e.Endpoint, &e.Method, &e.Model, &e.Decision,
 			&e.DetectionsSummary, &e.PolicyTrace, &e.PromptHash, &e.PromptText,
-			&e.ResponseHash, &e.ResponseText, &createdAt); err != nil {
+			&e.ResponseHash, &e.ResponseText, &e.Upstream, &createdAt); err != nil {
 			return nil, 0, err
 		}
 		e.Timestamp, _ = time.Parse(time.RFC3339, timestamp)

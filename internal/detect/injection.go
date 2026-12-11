@@ -34,14 +34,8 @@ func (d *InjectionDetector) Type() DetectionType { return TypeInjection }
 // Detect scans text for injection patterns.
 func (d *InjectionDetector) Detect(text string) []Detection {
 	var results []Detection
-	seen := make(map[string]bool)
 	for _, p := range injectionPatterns {
 		for _, m := range p.re.FindAllStringIndex(text, -1) {
-			key := p.name + ":" + text[m[0]:m[1]]
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
 			results = append(results, Detection{
 				Type:  TypeInjection,
 				Name:  p.name,

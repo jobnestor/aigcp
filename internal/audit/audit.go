@@ -35,6 +35,7 @@ type RecordInput struct {
 	PolicyTrace       []policy.AppliedRule
 	Content           string // raw prompt/request body
 	LogFull           bool   // whether to store full text or just hash
+	Upstream          string // host the request is forwarded to, empty if it is not
 }
 
 // Record logs an audit event and returns it.
@@ -58,6 +59,7 @@ func (r *Recorder) Record(ctx context.Context, in RecordInput) (*database.AuditE
 		PolicyTrace:       string(traceJSON),
 		PromptHash:        promptHash,
 		ResponseHash:      "",
+		Upstream:          in.Upstream,
 		CreatedAt:         time.Now().UTC(),
 	}
 
@@ -72,7 +74,7 @@ func (r *Recorder) Record(ctx context.Context, in RecordInput) (*database.AuditE
 }
 
 // RecordResponse updates an audit event with response info.
-func (r *Recorder) RecordResponse(ctx context.Context, traceID, responseContent string, logFull bool) {
+func (r *Recorder) RecordResponse(ctx context.Context, traceID, responseContent, detectionsSummary string, logFull bool) {
 	h := hashString(responseContent)
 	// We can't easily update via the Store interface (no UpdateAuditEvent),
 	// so we insert a follow-up event with the same trace ID.
@@ -84,6 +86,8 @@ func (r *Recorder) RecordResponse(ctx context.Context, traceID, responseContent 
 		Decision:     "response",
 		ResponseHash: h,
 		CreatedAt:    time.Now().UTC(),
+
+		DetectionsSummary: detectionsSummary,
 	}
 	if logFull {
 		event.ResponseText = &responseContent

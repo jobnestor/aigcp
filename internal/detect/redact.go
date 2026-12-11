@@ -3,62 +3,45 @@ package detect
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // Redact replaces all detected entities in text with [REDACTED:<name>] placeholders.
-// Processes detections from end to start to preserve byte offsets.
+// Overlapping detections become one placeholder covering all of them, named
+// after the longest.
 func Redact(text string, detections []Detection) string {
 	if len(detections) == 0 {
 		return text
 	}
 
-	// Sort by start position descending so we can replace from end to start.
 	sorted := make([]Detection, len(detections))
 	copy(sorted, detections)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].Start > sorted[j].Start
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return sorted[i].Start < sorted[j].Start
 	})
 
-	// Remove overlapping detections (keep the one that starts first / ends last).
-	deduped := deduplicate(sorted)
-
-	result := []byte(text)
-	for _, d := range deduped {
-		start := d.Start
-		end := d.End
-		if start < 0 {
-			start = 0
+	var out strings.Builder
+	pos := 0
+	for i := 0; i < len(sorted); {
+		longest := sorted[i]
+		start, end := longest.Start, longest.End
+		for i++; i < len(sorted) && sorted[i].Start < end; i++ {
+			d := sorted[i]
+			end = max(end, d.End)
+			if d.End-d.Start > longest.End-longest.Start {
+				longest = d
+			}
 		}
-		if end > len(result) {
-			end = len(result)
-		}
+		start, end = max(start, pos), min(end, len(text))
 		if start >= end {
 			continue
 		}
-		replacement := fmt.Sprintf("[REDACTED:%s]", d.Name)
-		result = append(result[:start], append([]byte(replacement), result[end:]...)...)
+		out.WriteString(text[pos:start])
+		fmt.Fprintf(&out, "[REDACTED:%s]", longest.Name)
+		pos = end
 	}
-	return string(result)
-}
-
-// deduplicate removes overlapping detections from a descending-sorted list.
-func deduplicate(detections []Detection) []Detection {
-	if len(detections) <= 1 {
-		return detections
-	}
-
-	result := []Detection{detections[0]}
-	for i := 1; i < len(detections); i++ {
-		prev := result[len(result)-1]
-		curr := detections[i]
-		// Since sorted descending by start, curr.Start <= prev.Start.
-		// Overlap if curr.End > prev.Start.
-		if curr.End > prev.Start {
-			continue // skip overlapping, keep the one already in result
-		}
-		result = append(result, curr)
-	}
-	return result
+	out.WriteString(text[pos:])
+	return out.String()
 }
 
 // SummarizeDetections creates a human-readable summary of detections.

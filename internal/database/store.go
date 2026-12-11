@@ -39,6 +39,10 @@ type Store interface {
 	GetAuditEvent(ctx context.Context, id string) (*AuditEvent, error)
 	SearchAuditEvents(ctx context.Context, params AuditSearchParams) ([]AuditEvent, int, error)
 
+	// Canaries
+	CreateCanary(ctx context.Context, canary *Canary) error
+	ListCanaries(ctx context.Context) ([]Canary, error)
+
 	// Stats
 	GetDashboardStats(ctx context.Context) (*DashboardStats, error)
 
@@ -112,6 +116,7 @@ type AuditEvent struct {
 	PromptText        *string    `json:"prompt_text,omitempty"`
 	ResponseHash      string     `json:"response_hash"`
 	ResponseText      *string    `json:"response_text,omitempty"`
+	Upstream          string     `json:"upstream"` // host it was forwarded to, empty if never sent
 	CreatedAt         time.Time  `json:"created_at"`
 }
 

@@ -24,6 +24,7 @@ approvals, and CLI are all implemented and smoke-tested.
 |---------|--------------|
 | `internal/auth` | Agent API keys (bcrypt-hashed, `aigcp_` prefix), admin sessions (HMAC-signed cookies), CSRF, scope middleware |
 | `internal/detect` | Regex detectors for secrets (AWS, OpenAI, GitHub, Stripe, JWT, private keys…) and PII (email, phone, SSN, address), with redaction |
+| `internal/canary` | Decoy credentials: create, store as hashes, recognise in traffic |
 | `internal/policy` | YAML-driven rules with priority, conditions (field/operator/value), actions: `allow`, `deny`, `redact`, `require_approval`; unit-tested |
 | `internal/database` | Pure-Go SQLite (modernc, no CGO) with migrations; interface allows Postgres later |
 | `internal/gateway` | Reverse proxy with detection + policy enforcement, SSE streaming, approval replay |
@@ -61,6 +62,28 @@ The detector hashes every token, line, and word n-gram (up to 6 words) in the
 text and matches against the hash set. Packs include a `no-custom-secrets` rule
 (`detection.name == custom_secret` -> deny). The plaintext never appears in any
 policy, config, or log.
+
+## Canaries: catch an agent reading what it shouldn't
+
+Plant a decoy AWS key somewhere an agent has no reason to look. If the key ever
+passes through the gateway, the request is blocked whatever the policy says:
+
+```bash
+./bin/cli.exe canary create my-agent "repo/.env.backup" >> repo/.env.backup
+./bin/cli.exe canary list
+```
+
+A hit names the agent and the place it was planted in the audit log
+(`canary:my-agent@repo/.env.backup`), logs `CANARY TRIPPED` at error level and
+increments `aigcp_canary_hits_total`, so alert on any increase. The agent only
+sees an ordinary policy denial. (`/metrics` has no auth, so keep it
+unreachable for agents.) Only hashes are stored, and new canaries work
+without a restart.
+
+Limits: the key belongs to no AWS account, so using it directly against AWS
+raises no alarm here. Streamed responses are checked after they have been sent,
+and a value split across chunks is missed. Encoded values (e.g. base64) are not
+recognised.
 
 ## AI-voice enforcement on model output
 
