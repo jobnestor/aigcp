@@ -7,21 +7,38 @@ import (
 )
 
 // Redact replaces all detected entities in text with [REDACTED:<name>] placeholders.
-// Overlapping detections become one placeholder covering all of them, named
-// after the longest.
+// Overlapping detections become one placeholder, see Merge.
 func Redact(text string, detections []Detection) string {
-	if len(detections) == 0 {
-		return text
+	var out strings.Builder
+	pos := 0
+	for _, d := range Merge(detections) {
+		start, end := max(d.Start, pos), min(d.End, len(text))
+		if start >= end {
+			continue
+		}
+		out.WriteString(text[pos:start])
+		out.WriteString(Placeholder(d))
+		pos = end
 	}
+	out.WriteString(text[pos:])
+	return out.String()
+}
 
+// Placeholder is the text that replaces a detected value.
+func Placeholder(d Detection) string {
+	return fmt.Sprintf("[REDACTED:%s]", d.Name)
+}
+
+// Merge sorts detections by position and joins overlapping ones into a single
+// detection covering all of them, named after the longest.
+func Merge(detections []Detection) []Detection {
 	sorted := make([]Detection, len(detections))
 	copy(sorted, detections)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return sorted[i].Start < sorted[j].Start
 	})
 
-	var out strings.Builder
-	pos := 0
+	var merged []Detection
 	for i := 0; i < len(sorted); {
 		longest := sorted[i]
 		start, end := longest.Start, longest.End
@@ -32,16 +49,10 @@ func Redact(text string, detections []Detection) string {
 				longest = d
 			}
 		}
-		start, end = max(start, pos), min(end, len(text))
-		if start >= end {
-			continue
-		}
-		out.WriteString(text[pos:start])
-		fmt.Fprintf(&out, "[REDACTED:%s]", longest.Name)
-		pos = end
+		longest.Start, longest.End = start, end
+		merged = append(merged, longest)
 	}
-	out.WriteString(text[pos:])
-	return out.String()
+	return merged
 }
 
 // SummarizeDetections creates a human-readable summary of detections.

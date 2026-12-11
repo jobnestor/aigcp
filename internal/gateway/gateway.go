@@ -367,19 +367,9 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	}
 	defer resp.Body.Close()
 
-	// SSE / streaming: pipe through chunk-by-chunk, accumulating for audit.
-	// Headers must be sent before streaming starts.
 	ct := resp.Header.Get("Content-Type")
 	if strings.HasPrefix(ct, "text/event-stream") {
-		for k, vals := range resp.Header {
-			for _, v := range vals {
-				w.Header().Add(k, v)
-			}
-		}
-		w.Header().Set("X-Aigcp-Decision", "allow")
-		w.Header().Set("X-Aigcp-Trace", traceID)
-		w.WriteHeader(resp.StatusCode)
-		g.streamResponse(w, r, resp.Body, traceID, principal)
+		g.streamResponse(w, r, resp, traceID, model, principal)
 		return
 	}
 
@@ -456,45 +446,6 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, body []by
 	w.WriteHeader(resp.StatusCode)
 
 	w.Write(respBody)
-}
-
-// streamResponse pipes an SSE (or any streaming) response through to the
-// client while accumulating the content for post-hoc audit logging.
-func (g *Gateway) streamResponse(w http.ResponseWriter, r *http.Request, body io.Reader, traceID string, principal *auth.Principal) {
-	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 4096)
-	var accumulated strings.Builder
-
-	for {
-		n, err := body.Read(buf)
-		if n > 0 {
-			accumulated.Write(buf[:n])
-			w.Write(buf[:n])
-			if flusher != nil {
-				flusher.Flush()
-			}
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			slog.Error("stream read error", "error", err)
-			break
-		}
-	}
-
-	// Post-stream: scan accumulated content for audit.
-	content := extractContent([]byte(accumulated.String()))
-	detections := g.detector.DetectAll(content)
-	if len(detections) > 0 {
-		slog.Warn("detections in streamed response", "principal", principal.Name,
-			"summary", detect.SummarizeDetections(detections))
-	}
-	// Already sent to the client, so a canary here can only raise the alarm.
-	canaries := g.findCanaries(r.Context(), content, principal, "response")
-	if traceID != "" {
-		g.audit.RecordResponse(r.Context(), traceID, content, auditSummary(detections, canaries), g.logFull)
-	}
 }
 
 // findCanaries looks for planted credentials in text and raises the alarm for

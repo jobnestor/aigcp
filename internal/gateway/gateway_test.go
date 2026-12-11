@@ -23,8 +23,9 @@ type testEnv struct {
 	store    *database.SQLiteStore
 	canaries *canary.Service
 	upstream *httptest.Server
-	received []string // bodies the upstream got
-	reply    string   // body the upstream returns
+	received []string         // bodies the upstream got
+	reply    string           // body the upstream returns
+	stream   http.HandlerFunc // replaces reply if set
 }
 
 // newTestEnv wires a gateway with a real store, a fake provider and no
@@ -45,6 +46,11 @@ func newTestEnv(t *testing.T) *testEnv {
 	env.upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		env.received = append(env.received, string(b))
+		if env.stream != nil {
+			w.Header().Set("Content-Type", "text/event-stream")
+			env.stream(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, env.reply)
 	}))

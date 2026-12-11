@@ -81,9 +81,15 @@ unreachable for agents.) Only hashes are stored, and new canaries work
 without a restart.
 
 Limits: the key belongs to no AWS account, so using it directly against AWS
-raises no alarm here. Streamed responses are checked after they have been sent,
-and a value split across chunks is missed. Encoded values (e.g. base64) are not
-recognised.
+raises no alarm here. Encoded values (e.g. base64) are not recognised.
+
+## Streaming
+
+Streamed responses are scanned before they reach the agent, so the last 256
+characters are held back until the text after them is known. A response that is
+denied gets a 403 if nothing was sent yet, otherwise the stream ends with a
+`policy_denied` error event instead of `[DONE]`. Streams that interleave several
+answers (`n` > 1) are held until complete.
 
 ## AI-voice enforcement on model output
 
