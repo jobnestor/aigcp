@@ -144,6 +144,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	metrics.RecordRequest(string(result.Decision), r.URL.Path)
 
+	// Redact before storing for approval too: the stored body is what gets replayed.
+	forwardBody := body
+	if result.ShouldRedact && len(detections) > 0 {
+		forwardBody = redactBody(body, detections)
+		slog.Info("content redacted", "principal", principal.Name, "detections", detectionsSummary)
+	}
+
 	switch result.Decision {
 	case policy.ActionDeny:
 		slog.Info("request denied by policy", "principal", principal.Name, "trace", traceID)
@@ -163,7 +170,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		apReq, err := g.approvals.Create(r.Context(),
 			string(principal.Type), principal.ID,
 			"chat_completion", fmt.Sprintf("%s %s → model=%s", r.Method, r.URL.Path, model),
-			firstRuleID(result.AppliedRules), string(body),
+			firstRuleID(result.AppliedRules), string(forwardBody),
 		)
 		approvalID := ""
 		if err == nil {
@@ -180,13 +187,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"trace":        traceID,
 		})
 		return
-	}
-
-	// Redact if needed.
-	forwardBody := body
-	if result.ShouldRedact && len(detections) > 0 {
-		forwardBody = redactBody(body, detections)
-		slog.Info("content redacted", "principal", principal.Name, "detections", detectionsSummary)
 	}
 
 	// Forward to upstream.

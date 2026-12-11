@@ -139,3 +139,31 @@ func TestCanaryInResponseIsBlocked(t *testing.T) {
 		t.Fatalf("got %d audit events naming the canary, %v; want 1", n, err)
 	}
 }
+
+func TestApprovedRequestIsRedacted(t *testing.T) {
+	env := newTestEnv(t)
+	if _, err := env.gw.policyLoader.ImportFromYAML([]byte(`
+- id: redact-pii
+  rules: [{id: r, conditions: [{field: detection.type, operator: eq, value: pii}], action: redact}]
+- id: approve
+  rules: [{id: a, action: require_approval}]
+`)); err != nil {
+		t.Fatal(err)
+	}
+	env.post("/v1/chat/completions", "mail bob@example.com")
+	pending, err := env.gw.approvals.List(context.Background(), "pending")
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("got %d pending approvals, %v; want 1", len(pending), err)
+	}
+	if _, err := env.gw.approvals.Decide(context.Background(), pending[0].ID, "admin", true); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/approvals/"+pending[0].ID, nil)
+	req = req.WithContext(auth.ContextWithPrincipal(req.Context(), &auth.Principal{Type: auth.PrincipalAgent, ID: "agent-1", Name: "coder"}))
+	env.gw.ServeHTTP(httptest.NewRecorder(), req)
+
+	if len(env.received) != 1 || !strings.Contains(env.received[0], "mail [REDACTED:email]") {
+		t.Fatalf("provider got %v, want one redacted request", env.received)
+	}
+}
